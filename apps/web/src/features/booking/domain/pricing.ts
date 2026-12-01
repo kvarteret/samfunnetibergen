@@ -1,6 +1,6 @@
 import {
+  bookableRangesForDate,
   type ClosedDate,
-  combineOpeningRangesForDate,
   hasOpeningHoursRows,
   type OpeningHours,
   timeToMinutes,
@@ -77,7 +77,7 @@ function billableHoursForRoom(
   const hasRoomHours = hasOpeningHoursRows(room.openingHours ?? null)
   if (!hasRoomHours || (endDate && endDate !== startDate)) return totalHours
 
-  const ranges = combineOpeningRangesForDate(
+  const ranges = bookableRangesForDate(
     startDate,
     baseHours,
     room.openingHours ?? null,

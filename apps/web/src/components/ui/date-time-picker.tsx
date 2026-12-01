@@ -27,8 +27,8 @@ import {
 } from "@/features/booking/domain/availability"
 import type { CresatBooking } from "@/lib/integrations/crescat/calendar"
 import {
+  bookableRangesForDate,
   type ClosedDate,
-  combineOpeningRangesForDate,
   hasOpeningHoursRows,
   isHouseClosed,
   minutesToTime,
@@ -55,7 +55,7 @@ function slotMarks(
   stepMin = SLOT_STEP_MIN,
 ): number[] {
   const marks = new Set<number>()
-  for (const range of combineOpeningRangesForDate(
+  for (const range of bookableRangesForDate(
     date,
     hours,
     roomHours,
@@ -67,8 +67,8 @@ function slotMarks(
   return Array.from(marks).toSorted((a, b) => a - b)
 }
 
-/** Latest closing minute (from its own midnight) across a day's combined
- * opening ranges; may exceed 1440 when the room closes after midnight.
+/** Latest closing minute (from its own midnight) across a day's bookable
+ * ranges; may exceed 1440 when booking runs past midnight.
  * 0 when the day has no opening hours (closed or unconfigured). */
 function dayClosingMinute(
   date: string,
@@ -77,7 +77,7 @@ function dayClosingMinute(
   closedDates: ClosedDate[],
   vacationMode?: VacationMode | null,
 ): number {
-  const ranges = combineOpeningRangesForDate(
+  const ranges = bookableRangesForDate(
     date,
     openingHours,
     roomOpeningHours,
@@ -150,7 +150,7 @@ export function computeMultiDayConstraints(
   const dayIndices: { start: number; end: number }[] = []
   for (let d = 0; d < dayCount; d++) {
     const date = addDays(parseISO(startDate), d)
-    const ranges = combineOpeningRangesForDate(
+    const ranges = bookableRangesForDate(
       toDateString(date),
       openingHours,
       roomOpeningHours,
@@ -336,7 +336,7 @@ export function DateTimePicker({
       calendarBookings,
       date,
       hasHours
-        ? combineOpeningRangesForDate(
+        ? bookableRangesForDate(
             date,
             openingHours,
             roomOpeningHours,
@@ -416,7 +416,7 @@ export function DateTimePicker({
     if (!fitCache.has(key)) {
       const ranges = (day: string) =>
         hasHours
-          ? combineOpeningRangesForDate(
+          ? bookableRangesForDate(
               day,
               openingHours,
               roomOpeningHours,
@@ -837,7 +837,7 @@ function BookingCalendarDayButton({
   const completedEnd = selectionComplete && Boolean(mods.range_end)
   const dateString = toDateString(day.date)
   const dayRanges = hasHours
-    ? combineOpeningRangesForDate(
+    ? bookableRangesForDate(
         dateString,
         openingHours,
         roomOpeningHours,
