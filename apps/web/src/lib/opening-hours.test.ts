@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest"
 import {
+  bookableRangesForDate,
   formatOpeningDate,
   formatOpeningHoursTime,
   formatVacationModeNotice,
+  isSlotAllowedForCombinedHours,
   isVacationModeActive,
   minutesToTime,
   type OpeningHours,
@@ -96,6 +98,64 @@ describe("openingRangesForDate", () => {
     )
 
     expect(ranges).toEqual([{ startMin: 600, endMin: 1080 }])
+  })
+})
+
+describe("bookableRangesForDate", () => {
+  // House bookable 12:00-03:00; the bar runs 20:00-01:00 on Thursday and
+  // 21:00-03:00 on Friday, and is closed on Sunday.
+  const HOUSE = rows(["12:00", "03:00"])
+  const BAR: OpeningHours = {
+    rows: [
+      {
+        weekdays: [4],
+        status: "open",
+        duration: { start: "20:00", end: "01:00" },
+      },
+      {
+        weekdays: [5],
+        status: "open",
+        duration: { start: "21:00", end: "03:00" },
+      },
+      { weekdays: [7], status: "closed" },
+    ],
+  }
+  const format = (ranges: { startMin: number; endMin: number }[]) =>
+    ranges.map(r => [minutesToTime(r.startMin), minutesToTime(r.endMin)])
+
+  test("excludes the room's own operating hours from the house hours", () => {
+    // 2026-08-13 is a Thursday.
+    expect(format(bookableRangesForDate("2026-08-13", HOUSE, BAR, []))).toEqual(
+      [
+        ["12:00", "20:00"],
+        ["01:00", "03:00"],
+      ],
+    )
+  })
+
+  test("blocks the morning after the room ran past midnight", () => {
+    // Saturday 2026-08-15 follows Friday's 21:00-03:00 shift.
+    expect(
+      format(
+        bookableRangesForDate("2026-08-15", rows(["00:00", "12:00"]), BAR, []),
+      ),
+    ).toEqual([["03:00", "12:00"]])
+  })
+
+  test("uses the full house hours when the room is closed that day", () => {
+    // 2026-08-16 is a Sunday.
+    expect(format(bookableRangesForDate("2026-08-16", HOUSE, BAR, []))).toEqual(
+      [["12:00", "03:00"]],
+    )
+  })
+
+  test("allows slots outside the room's hours and rejects slots inside", () => {
+    expect(
+      isSlotAllowedForCombinedHours("2026-08-14", "14:00", 6, HOUSE, BAR, []),
+    ).toBe(true)
+    expect(
+      isSlotAllowedForCombinedHours("2026-08-14", "18:00", 4, HOUSE, BAR, []),
+    ).toBe(false)
   })
 })
 

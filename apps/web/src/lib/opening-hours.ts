@@ -378,6 +378,62 @@ export function combineOpeningRangesForDate(
   return mergeRanges(intersections)
 }
 
+function subtractRanges(ranges: SlotRange[], cuts: SlotRange[]): SlotRange[] {
+  return cuts.reduce(
+    (remaining, cut) =>
+      remaining.flatMap(range => {
+        if (cut.endMin <= range.startMin || cut.startMin >= range.endMin) {
+          return [range]
+        }
+        return [
+          { startMin: range.startMin, endMin: cut.startMin },
+          { startMin: cut.endMin, endMin: range.endMin },
+        ].filter(part => part.startMin < part.endMin)
+      }),
+    ranges,
+  )
+}
+
+/**
+ * Bookable ranges for a room: the house's bookable hours, minus the room's own
+ * operating hours (a bar like Grøndahls cannot be rented while it is open).
+ * Room hours from the day before and after are included, so a bar that is open
+ * past midnight also blocks the early hours of the next day. Without house
+ * hours the whole day is the base.
+ */
+export function bookableRangesForDate(
+  dateStr: string,
+  baseHours?: OpeningHours | null,
+  roomHours?: OpeningHours | null,
+  closedDates?: ClosedDate[] | null,
+  vacationMode?: VacationMode | null,
+): SlotRange[] {
+  const hasBaseHours = hasOpeningHoursRows(baseHours)
+  const hasRoomHours = hasOpeningHoursRows(roomHours)
+
+  if (!hasBaseHours && !hasRoomHours) return []
+  if (isHouseClosed(dateStr, closedDates, vacationMode)) return []
+
+  const baseRanges = hasBaseHours
+    ? openingRangesForDate(dateStr, baseHours, closedDates, vacationMode)
+    : [{ startMin: 0, endMin: MINUTES_IN_DAY }]
+  if (!hasRoomHours) return baseRanges
+
+  const roomRanges = [-1, 0, 1].flatMap(offset =>
+    openingRangesForDate(
+      addCalendarDays(dateStr, offset),
+      roomHours,
+      closedDates,
+      vacationMode,
+    ).map(range => ({
+      startMin: range.startMin + offset * MINUTES_IN_DAY,
+      endMin: range.endMin + offset * MINUTES_IN_DAY,
+    })),
+  )
+
+  return subtractRanges(baseRanges, roomRanges)
+}
+
 export function isOpenAtForCombinedHours(
   date: Date,
   baseHours?: OpeningHours | null,
@@ -413,7 +469,7 @@ export function isOpenAtForCombinedHours(
 /**
  * Slot start minutes that fit `durationHours` within the given opening ranges.
  * Ranges are expected to be normalized (sorted, disjoint) by their producers
- * (`openingRangesForDate` / `combineOpeningRangesForDate`), so the result is
+ * (`openingRangesForDate` / `bookableRangesForDate`), so the result is
  * naturally ascending and duplicate-free without any extra bookkeeping here.
  */
 function slotStartsFromRanges(
@@ -499,7 +555,7 @@ export function isSlotAllowedForCombinedHours(
   ]
 
   return candidates.some(candidate =>
-    combineOpeningRangesForDate(
+    bookableRangesForDate(
       candidate.date,
       baseHours,
       roomHours,
