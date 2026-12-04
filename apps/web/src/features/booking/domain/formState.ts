@@ -4,6 +4,7 @@ import type {
   BookingFormState as BookingFormSchemaState,
   TicketType,
 } from "./bookingFormSchema"
+import { paidAddOnLines } from "./pricing"
 
 export type { BookerType }
 export type BookingFormState = BookingFormSchemaState
@@ -121,6 +122,7 @@ export function buildBookingPayload(
     needsAmphi: state.needsAmphi,
     barSelf: state.barSelf,
     barKvarteret: state.barKvarteret,
+    paidAddOns: paidAddOnLines(state),
     studentOrgName:
       state.bookerType === "studentorg" ? state.studentOrgName : undefined,
     invoiceAddress: isExternal ? state.invoiceAddress : undefined,

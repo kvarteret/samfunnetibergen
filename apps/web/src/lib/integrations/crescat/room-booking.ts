@@ -100,6 +100,9 @@ export interface RoomBookingInput {
   needsAmphi?: boolean
   barSelf?: boolean
   barKvarteret?: boolean
+  // Opt-in services with a price (technicians, rigging, Kvarteret bar). No
+  // single Crescat field holds them, so they are listed in the description.
+  paidAddOns?: { label: string; amount: number }[]
   alternativeDates?: string[]
   recurringDates?: string[]
   roomIds: number[]
@@ -129,7 +132,7 @@ function baseBody(
     name: input.eventName,
     start,
     end,
-    description: descriptionWithPromotion(input),
+    description: descriptionWithPaidAddOns(input),
     request_by_email: input.contactEmail,
     request_by_name: input.contactName,
     request_by_phone: phone.phone,
@@ -210,7 +213,7 @@ const FLEXIBLE_DATES_NOTE =
   "Dato og rom er fleksibelt. Kvarteret kan foreslå et annet tidspunkt eller rom hvis dette passer bedre."
 
 function descriptionWithFlexible(input: RoomBookingInput): string {
-  const description = descriptionWithPromotion(input)
+  const description = descriptionWithPaidAddOns(input)
   if (!input.flexibleDates) return description
   if (input.alternativeDates?.length) return description
   return description.trim()
@@ -225,6 +228,20 @@ function descriptionWithPromotion(input: RoomBookingInput): string {
   return input.description.trim()
     ? `${input.description.trim()}\n\n${choice}`
     : choice
+}
+
+function descriptionWithPaidAddOns(input: RoomBookingInput): string {
+  const description = descriptionWithPromotion(input)
+  if (!input.paidAddOns?.length) return description
+  const paidAddOns = [
+    "Betalte tilleggstjenester:",
+    ...input.paidAddOns.map(
+      addOn => `- ${addOn.label} – ${addOn.amount} kr eks. mva`,
+    ),
+  ].join("\n")
+  return description.trim()
+    ? `${description.trim()}\n\n${paidAddOns}`
+    : paidAddOns
 }
 
 function roomBookingsFor(input: RoomBookingInput, start: string, end: string) {

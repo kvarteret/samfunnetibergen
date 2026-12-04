@@ -99,6 +99,9 @@ const payloadSchema = z.object({
   needsAmphi: z.boolean().optional(),
   barSelf: z.boolean().optional(),
   barKvarteret: z.boolean().optional(),
+  paidAddOns: z
+    .array(z.object({ label: z.string().trim().min(1), amount: z.number() }))
+    .optional(),
   alternativeDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   recurringDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   roomIds: z.array(z.number().int().positive()).min(1),
