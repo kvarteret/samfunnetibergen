@@ -53,6 +53,7 @@ import {
   bookingFormSchema,
 } from "../domain/bookingFormSchema"
 import { allowsMultiDay, initialBookingState } from "../domain/formState"
+import { paidAddOnLines } from "../domain/pricing"
 import type { BookingRoom } from "../types"
 import { BookingFormBookerTypeSection } from "./BookingFormBookerTypeSection"
 import { BookingFormCateringBarSection } from "./BookingFormCateringBarSection"
@@ -187,6 +188,7 @@ export function BookingForm({
 
       try {
         posthog.capture("room_booking_submitted", {
+          bar_kvarteret: value.barKvarteret,
           booking_submission_id: bookingSubmissionIdRef.current,
           booker_type: value.bookerType,
           crescat_http_status: result.value,
@@ -194,6 +196,7 @@ export function BookingForm({
           end_time: value.endTime,
           free_or_paid: value.freeOrPaid,
           open_or_closed: value.openOrClosed,
+          paid_addons: paidAddOnLines(value).map(line => line.label),
           promote: value.promote === "ja",
           room_id: value.selectedRoomIds[0],
           room_ids: value.selectedRoomIds,

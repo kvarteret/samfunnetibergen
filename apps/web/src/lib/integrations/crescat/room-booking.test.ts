@@ -328,6 +328,40 @@ describe("buildRoomBooking", () => {
       }
     },
   )
+  test.each(["ekstern", "studentorg", "intern"] as const)(
+    "%s lists paid add-ons with prices in the request description",
+    bookerType => {
+      const body = buildRoomBooking(bookerType, {
+        ...BASE_INPUT,
+        promote: true,
+        paidAddOns: [
+          { label: "Lydtekniker", amount: 3500 },
+          { label: "Kvarteret står i bar", amount: 2000 },
+        ],
+      })
+      expect(body.description).toBe(
+        `${BASE_INPUT.description}\n\nPromotering: Ja\n\nBetalte tilleggstjenester:\n- Lydtekniker – 3500 kr eks. mva\n- Kvarteret står i bar – 2000 kr eks. mva`,
+      )
+    },
+  )
+
+  test("omits the paid add-ons paragraph when no add-on is selected", () => {
+    const body = buildRoomBooking("ekstern", { ...BASE_INPUT, paidAddOns: [] })
+    expect(body.description).toBe(BASE_INPUT.description)
+  })
+
+  test("keeps the flexible-dates note first when paid add-ons are listed", () => {
+    const body = buildExternalBooking({
+      ...BASE_INPUT,
+      flexibleDates: true,
+      description: "",
+      paidAddOns: [{ label: "Kvarteret står i bar", amount: 2000 }],
+    })
+    expect(body.description).toBe(
+      "Dato og rom er fleksibelt. Kvarteret kan foreslå et annet tidspunkt eller rom hvis dette passer bedre.\n\nBetalte tilleggstjenester:\n- Kvarteret står i bar – 2000 kr eks. mva",
+    )
+  })
+
   test("ekstern uses external builder", () => {
     const body = buildRoomBooking("ekstern", BASE_INPUT)
     // External builder has "Mat og drikke" section

@@ -143,6 +143,38 @@ function roomRentLines(
     .filter(line => line.amount > 0)
 }
 
+// Opt-in services that every booker type pays for. Also listed in the Crescat
+// request description, so staff see them without opening the toggle fields.
+export function paidAddOnLines(
+  state: Pick<
+    BookingFormState,
+    | "soundTech"
+    | "lightTech"
+    | "riggingSetup"
+    | "riggingTeardown"
+    | "barKvarteret"
+  >,
+  labels: PriceSummaryLabels = DEFAULT_PRICE_SUMMARY_LABELS,
+): PriceLine[] {
+  const lines: PriceLine[] = []
+  if (state.soundTech) {
+    lines.push({ label: labels.soundTechnician, amount: TECH_PRICE })
+  }
+  if (state.lightTech) {
+    lines.push({ label: labels.lightingTechnician, amount: TECH_PRICE })
+  }
+  if (state.riggingSetup) {
+    lines.push({ label: labels.riggingSetup, amount: RIGGING_PRICE })
+  }
+  if (state.riggingTeardown) {
+    lines.push({ label: labels.riggingTeardown, amount: RIGGING_PRICE })
+  }
+  if (state.barKvarteret) {
+    lines.push({ label: labels.barHouse, amount: BAR_KVARTERET_PRICE })
+  }
+  return lines
+}
+
 // Estimated price summary shown in the booking order summary. Room rent only
 // applies to external bookers — internal bookers and student organizations
 // don't pay room rent, but everyone pays for opt-in services (technicians,
@@ -180,21 +212,7 @@ export function computePriceSummary(
     lines.push(...roomRentLines(rooms, hoursPerRoom, labels))
   }
 
-  if (state.soundTech) {
-    lines.push({ label: labels.soundTechnician, amount: TECH_PRICE })
-  }
-  if (state.lightTech) {
-    lines.push({ label: labels.lightingTechnician, amount: TECH_PRICE })
-  }
-  if (state.riggingSetup) {
-    lines.push({ label: labels.riggingSetup, amount: RIGGING_PRICE })
-  }
-  if (state.riggingTeardown) {
-    lines.push({ label: labels.riggingTeardown, amount: RIGGING_PRICE })
-  }
-  if (state.barKvarteret) {
-    lines.push({ label: labels.barHouse, amount: BAR_KVARTERET_PRICE })
-  }
+  lines.push(...paidAddOnLines(state, labels))
 
   const subtotalExVat = lines.reduce((sum, line) => sum + line.amount, 0)
   const vat = Math.round(subtotalExVat * VAT_RATE)
