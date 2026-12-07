@@ -115,19 +115,64 @@ export const siteMetadata = defineType({
       name: "houseClosedDates",
       title: "Huset er stengt",
       description:
-        "Hele datoer der huset er stengt. Barer regnes som stengt, og karaoke kan ikke bookes disse datoene.",
+        "Datoer eller perioder der huset er stengt. Barer regnes som stengt, og rom og karaoke kan ikke bookes i perioden. Uten klokkeslett er hele dager stengt.",
       type: "array",
       of: [
         defineArrayMember({
           name: "houseClosedDate",
-          title: "Stengt dato",
+          title: "Stengt periode",
           type: "object",
           fields: [
             defineField({
               name: "date",
-              title: "Dato",
+              title: "Fra dato",
               type: "date",
               validation: rule => rule.required(),
+            }),
+            defineField({
+              name: "endDate",
+              title: "Til og med dato",
+              description: "La stå tom når bare én dag er stengt.",
+              type: "date",
+              validation: rule =>
+                rule.custom((value, context) => {
+                  const parent = context.parent as { date?: string } | undefined
+                  if (value && parent?.date && value < parent.date) {
+                    return "Til-datoen kan ikke være før fra-datoen"
+                  }
+                  return true
+                }),
+            }),
+            defineField({
+              name: "startTime",
+              title: "Stengt fra klokken",
+              description:
+                "Første dag er stengt fra dette klokkeslettet, også etter midnatt. La stå tom for å stenge hele dagen.",
+              type: "timeValue",
+            }),
+            defineField({
+              name: "endTime",
+              title: "Åpner igjen klokken",
+              description:
+                "Siste dag åpner igjen på dette klokkeslettet. La stå tom for å stenge resten av dagen.",
+              type: "timeValue",
+              validation: rule =>
+                rule.custom((value, context) => {
+                  const parent = context.parent as
+                    | { date?: string; endDate?: string; startTime?: string }
+                    | undefined
+                  const isOneDay =
+                    !parent?.endDate || parent.endDate === parent.date
+                  if (
+                    value &&
+                    isOneDay &&
+                    parent?.startTime &&
+                    value <= parent.startTime
+                  ) {
+                    return "Klokkeslettet må være etter stengt fra-klokkeslettet"
+                  }
+                  return true
+                }),
             }),
             defineField({
               name: "note",
@@ -136,10 +181,22 @@ export const siteMetadata = defineType({
             }),
           ],
           preview: {
-            select: { date: "date", note: "note" },
-            prepare({ date, note }) {
+            select: {
+              date: "date",
+              endDate: "endDate",
+              startTime: "startTime",
+              endTime: "endTime",
+              note: "note",
+            },
+            prepare({ date, endDate, startTime, endTime, note }) {
+              const from = [date ?? "Dato mangler", startTime]
+                .filter(Boolean)
+                .join(" ")
+              const to = [endDate && endDate !== date ? endDate : null, endTime]
+                .filter(Boolean)
+                .join(" ")
               return {
-                title: date ?? "Dato mangler",
+                title: to ? `${from} – ${to}` : from,
                 subtitle: note ?? "Huset er stengt",
               }
             },

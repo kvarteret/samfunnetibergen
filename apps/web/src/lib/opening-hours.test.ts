@@ -3,6 +3,8 @@ import {
   formatOpeningDate,
   formatOpeningHoursTime,
   formatVacationModeNotice,
+  isHouseClosed,
+  isSlotAllowed,
   isVacationModeActive,
   minutesToTime,
   type OpeningHours,
@@ -198,6 +200,83 @@ describe("openingHoursStatusAt", () => {
     expect(status.isOpen).toBe(false)
     expect(status.nextDate).toBe("2026-08-01")
     expect(formatOpeningHoursTime(status.nextRange!.startMin)).toBe("10")
+  })
+})
+
+describe("house closed periods", () => {
+  // 2026-08-13 is a Thursday. The bar is open 20:00-03:00 every day.
+  const BAR = rows(["20:00", "03:00"])
+  const format = (ranges: { startMin: number; endMin: number }[]) =>
+    ranges.map(r => [minutesToTime(r.startMin), minutesToTime(r.endMin)])
+
+  test("closes a single date for the whole day", () => {
+    const closed = [{ date: "2026-08-13" }]
+    expect(isHouseClosed("2026-08-13", closed)).toBe(true)
+    expect(openingRangesForDate("2026-08-13", BAR, closed)).toEqual([])
+    expect(openingRangesForDate("2026-08-14", BAR, closed)).toHaveLength(1)
+  })
+
+  test("closes every day from the start date through the end date", () => {
+    const closed = [{ date: "2026-08-13", endDate: "2026-08-15" }]
+    expect(isHouseClosed("2026-08-12", closed)).toBe(false)
+    expect(isHouseClosed("2026-08-13", closed)).toBe(true)
+    expect(isHouseClosed("2026-08-14", closed)).toBe(true)
+    expect(isHouseClosed("2026-08-15", closed)).toBe(true)
+    expect(isHouseClosed("2026-08-16", closed)).toBe(false)
+  })
+
+  test("closes from a start time through the rest of the night", () => {
+    const closed = [{ date: "2026-08-13", startTime: "16:00" }]
+    expect(isHouseClosed("2026-08-13", closed)).toBe(false)
+    expect(
+      format(
+        openingRangesForDate("2026-08-13", rows(["12:00", "03:00"]), closed),
+      ),
+    ).toEqual([["12:00", "16:00"]])
+    expect(openingRangesForDate("2026-08-13", BAR, closed)).toEqual([])
+  })
+
+  test("opens again at the end time on the last day", () => {
+    const closed = [
+      {
+        date: "2026-08-13",
+        startTime: "16:00",
+        endDate: "2026-08-15",
+        endTime: "22:00",
+      },
+    ]
+    expect(openingRangesForDate("2026-08-14", BAR, closed)).toEqual([])
+    expect(format(openingRangesForDate("2026-08-15", BAR, closed))).toEqual([
+      ["22:00", "03:00"],
+    ])
+  })
+
+  test("reports the bar as closed after the start time", () => {
+    const closed = [{ date: "2026-08-13", startTime: "16:00" }]
+    const hours = rows(["12:00", "22:00"])
+
+    expect(
+      openingHoursStatusAt(new Date("2026-08-13T15:00:00+02:00"), hours, closed)
+        .isOpen,
+    ).toBe(true)
+    const status = openingHoursStatusAt(
+      new Date("2026-08-13T17:00:00+02:00"),
+      hours,
+      closed,
+    )
+    expect(status.isOpen).toBe(false)
+    expect(status.nextDate).toBe("2026-08-14")
+  })
+
+  test("rejects booking slots inside a closed period", () => {
+    const closed = [{ date: "2026-08-13", startTime: "16:00" }]
+    const hours = rows(["12:00", "22:00"])
+
+    expect(isSlotAllowed("2026-08-13", "13:00", 2, hours, closed)).toBe(true)
+    expect(isSlotAllowed("2026-08-13", "15:00", 2, hours, closed)).toBe(false)
+    expect(slotRangesForDate("2026-08-13", 1, hours, closed).at(-1)).toBe(
+      15 * 60,
+    )
   })
 })
 

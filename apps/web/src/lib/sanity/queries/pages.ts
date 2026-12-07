@@ -33,6 +33,9 @@ export const houseHoursQuery =
     "houseClosedDates": coalesce(houseClosedDates[] {
         _key,
         "date": coalesce(date, ""),
+        endDate,
+        startTime,
+        endTime,
         note
     }, [])
 }`)
