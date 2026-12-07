@@ -16,6 +16,9 @@ export interface OpeningHours {
 
 export interface ClosedDate {
   date?: string | null
+  endDate?: string | null
+  startTime?: string | null
+  endTime?: string | null
 }
 
 export interface VacationMode {
@@ -52,6 +55,9 @@ const osloDateTimeFormatter = new Intl.DateTimeFormat("en-CA", {
   year: "numeric",
 })
 const MINUTES_IN_DAY = 24 * 60
+// Opening ranges are measured from their own day's midnight and can run past
+// the next midnight, so a whole-day closure covers two days of minutes.
+const CLOSED_UNTIL = 2 * MINUTES_IN_DAY
 
 function osloDateTimeParts(date: Date) {
   const parts = osloDateTimeFormatter.formatToParts(date)
@@ -86,6 +92,35 @@ export function isoWeekday(dateStr: string): number {
   return getISODay(parseISO(dateStr))
 }
 
+/**
+ * Closed windows for one opening day, in that day's minutes. A closure covers
+ * every day from `date` through `endDate`. `startTime` closes the first day
+ * from that time, including its hours after midnight, and `endTime` opens the
+ * last day again at that time. Without times, the days are closed in full.
+ */
+function closedRangesForDate(
+  dateStr: string,
+  closedDates?: ClosedDate[] | null,
+): SlotRange[] {
+  return (closedDates ?? []).flatMap(closedDate => {
+    const firstDate = closedDate.date
+    if (!firstDate) return []
+    const lastDate =
+      closedDate.endDate && closedDate.endDate > firstDate
+        ? closedDate.endDate
+        : firstDate
+    if (dateStr < firstDate || dateStr > lastDate) return []
+
+    const startMin =
+      (dateStr === firstDate ? timeToMinutes(closedDate.startTime) : null) ?? 0
+    const endMin =
+      (dateStr === lastDate ? timeToMinutes(closedDate.endTime) : null) ??
+      CLOSED_UNTIL
+    return startMin < endMin ? [{ startMin, endMin }] : []
+  })
+}
+
+/** True when the house is closed for the whole day. */
 export function isHouseClosed(
   dateStr: string,
   closedDates?: ClosedDate[] | null,
@@ -93,7 +128,9 @@ export function isHouseClosed(
 ): boolean {
   return (
     isVacationModeActive(dateStr, vacationMode) ||
-    (closedDates ?? []).some(closedDate => closedDate?.date === dateStr)
+    closedRangesForDate(dateStr, closedDates).some(
+      range => range.startMin === 0 && range.endMin === CLOSED_UNTIL,
+    )
   )
 }
 
@@ -210,13 +247,29 @@ function mergeRanges(ranges: SlotRange[]): SlotRange[] {
   return merged
 }
 
+function subtractRanges(ranges: SlotRange[], cuts: SlotRange[]): SlotRange[] {
+  return cuts.reduce(
+    (remaining, cut) =>
+      remaining.flatMap(range => {
+        if (cut.endMin <= range.startMin || cut.startMin >= range.endMin) {
+          return [range]
+        }
+        return [
+          { startMin: range.startMin, endMin: cut.startMin },
+          { startMin: cut.endMin, endMin: range.endMin },
+        ].filter(part => part.startMin < part.endMin)
+      }),
+    ranges,
+  )
+}
+
 export function openingRangesForDate(
   dateStr: string,
   hours?: OpeningHours | null,
   closedDates?: ClosedDate[] | null,
   vacationMode?: VacationMode | null,
 ): SlotRange[] {
-  if (isHouseClosed(dateStr, closedDates, vacationMode)) return []
+  if (isVacationModeActive(dateStr, vacationMode)) return []
 
   const weekday = isoWeekday(dateStr)
   const rows = (hours?.rows ?? []).flatMap(row => {
@@ -235,7 +288,10 @@ export function openingRangesForDate(
     ]
   })
 
-  return mergeRanges(rows)
+  return subtractRanges(
+    mergeRanges(rows),
+    closedRangesForDate(dateStr, closedDates),
+  )
 }
 
 export function openingHoursStatusAt(

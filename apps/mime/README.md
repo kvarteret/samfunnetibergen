@@ -54,8 +54,9 @@ operation in the right order, and the plan waits for approval like any other:
 - `plan_attach_events` / `plan_detach_events`: move events into a series or
   festival, or make series/festival days standalone again (filling in the
   title and fields they inherited).
-- `plan_house_hours`: closed days on the website (`siteMetadata.houseClosedDates`,
-  "vi er stengt i morgen"), reopening a day, and vacation mode.
+- `plan_house_hours`: closed days or periods on the website
+  (`siteMetadata.houseClosedDates`, "vi er stengt i morgen", "stengt fra kl.
+  16"), reopening a closed period, and vacation mode.
 
 Each step on the approval card says what it does. `propose_write_plan` is still
 there for everything else.
