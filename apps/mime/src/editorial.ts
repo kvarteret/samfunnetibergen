@@ -519,20 +519,40 @@ type SiteMetadata = {
   hasDraft?: boolean
 }
 
-const samePeriod = (a: ClosedPeriod, b: ClosedPeriod) =>
-  a.date === b.date &&
-  (a.endDate ?? a.date) === (b.endDate ?? b.date) &&
-  (a.startTime ?? "") === (b.startTime ?? "") &&
-  (a.endTime ?? "") === (b.endTime ?? "")
+/** Drops empty fields, and an end date that is the same as the start date. */
+const cleanPeriod = ({
+  date,
+  endDate,
+  startTime,
+  endTime,
+  note,
+}: ClosedPeriod): ClosedPeriod => ({
+  date,
+  ...(endDate && endDate !== date ? { endDate } : {}),
+  ...(startTime ? { startTime } : {}),
+  ...(endTime ? { endTime } : {}),
+  ...(note ? { note } : {}),
+})
 
-const describePeriod = (item: ClosedPeriod) => {
-  const from = [item.date, item.startTime && `fra ${item.startTime}`]
-  const to =
-    item.endDate && item.endDate !== item.date
-      ? [`til og med ${item.endDate}`, item.endTime && `til ${item.endTime}`]
-      : [item.endTime && `til ${item.endTime}`]
-  return [...from, ...to].filter(Boolean).join(" ")
+const samePeriod = (a: ClosedPeriod, b: ClosedPeriod) => {
+  const [x, y] = [cleanPeriod(a), cleanPeriod(b)]
+  return (
+    x.date === y.date &&
+    x.endDate === y.endDate &&
+    x.startTime === y.startTime &&
+    x.endTime === y.endTime
+  )
 }
+
+const describePeriod = (item: ClosedPeriod) =>
+  [
+    item.date,
+    item.startTime && `fra ${item.startTime}`,
+    item.endDate && `til og med ${item.endDate}`,
+    item.endTime && `til ${item.endTime}`,
+  ]
+    .filter(Boolean)
+    .join(" ")
 
 /** Days or periods the house is closed (shown on the website), and vacation mode. */
 export function houseHoursPlan(
@@ -544,15 +564,14 @@ export function houseHoursPlan(
   },
 ): PlanDraft {
   const existing = site.houseClosedDates ?? []
-  const close = (change.close ?? []).filter(
-    item => !existing.some(day => samePeriod(day, item)),
-  )
+  const close = (change.close ?? [])
+    .map(cleanPeriod)
+    .filter(item => !existing.some(day => samePeriod(day, item)))
   for (const item of close) {
     if (item.endDate && item.endDate < item.date)
       throw new Error(`${describePeriod(item)}: til-datoen er før fra-datoen.`)
-    const isOneDay = !item.endDate || item.endDate === item.date
     if (
-      isOneDay &&
+      !item.endDate &&
       item.startTime &&
       item.endTime &&
       item.endTime <= item.startTime
@@ -570,13 +589,7 @@ export function houseHoursPlan(
           items: close.map(item => ({
             _key: newKey(),
             _type: "houseClosedDate",
-            date: item.date,
-            ...(item.endDate && item.endDate !== item.date
-              ? { endDate: item.endDate }
-              : {}),
-            ...(item.startTime ? { startTime: item.startTime } : {}),
-            ...(item.endTime ? { endTime: item.endTime } : {}),
-            ...(item.note ? { note: item.note } : {}),
+            ...item,
           })),
         },
       },

@@ -57,7 +57,7 @@ const osloDateTimeFormatter = new Intl.DateTimeFormat("en-CA", {
 const MINUTES_IN_DAY = 24 * 60
 // Opening ranges are measured from their own day's midnight and can run past
 // the next midnight, so a whole-day closure covers two days of minutes.
-const WHOLE_DAY_CLOSED: SlotRange = { startMin: 0, endMin: 2 * MINUTES_IN_DAY }
+const CLOSED_UNTIL = 2 * MINUTES_IN_DAY
 
 function osloDateTimeParts(date: Date) {
   const parts = osloDateTimeFormatter.formatToParts(date)
@@ -103,7 +103,7 @@ function closedRangesForDate(
   closedDates?: ClosedDate[] | null,
 ): SlotRange[] {
   return (closedDates ?? []).flatMap(closedDate => {
-    const firstDate = closedDate?.date
+    const firstDate = closedDate.date
     if (!firstDate) return []
     const lastDate =
       closedDate.endDate && closedDate.endDate > firstDate
@@ -112,11 +112,10 @@ function closedRangesForDate(
     if (dateStr < firstDate || dateStr > lastDate) return []
 
     const startMin =
-      (dateStr === firstDate ? timeToMinutes(closedDate.startTime) : null) ??
-      WHOLE_DAY_CLOSED.startMin
+      (dateStr === firstDate ? timeToMinutes(closedDate.startTime) : null) ?? 0
     const endMin =
       (dateStr === lastDate ? timeToMinutes(closedDate.endTime) : null) ??
-      WHOLE_DAY_CLOSED.endMin
+      CLOSED_UNTIL
     return startMin < endMin ? [{ startMin, endMin }] : []
   })
 }
@@ -130,9 +129,7 @@ export function isHouseClosed(
   return (
     isVacationModeActive(dateStr, vacationMode) ||
     closedRangesForDate(dateStr, closedDates).some(
-      range =>
-        range.startMin <= WHOLE_DAY_CLOSED.startMin &&
-        range.endMin >= WHOLE_DAY_CLOSED.endMin,
+      range => range.startMin === 0 && range.endMin === CLOSED_UNTIL,
     )
   )
 }
@@ -272,7 +269,7 @@ export function openingRangesForDate(
   closedDates?: ClosedDate[] | null,
   vacationMode?: VacationMode | null,
 ): SlotRange[] {
-  if (isHouseClosed(dateStr, closedDates, vacationMode)) return []
+  if (isVacationModeActive(dateStr, vacationMode)) return []
 
   const weekday = isoWeekday(dateStr)
   const rows = (hours?.rows ?? []).flatMap(row => {

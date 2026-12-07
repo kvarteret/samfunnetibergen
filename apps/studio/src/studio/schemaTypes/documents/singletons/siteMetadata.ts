@@ -163,15 +163,10 @@ export const siteMetadata = defineType({
                     | undefined
                   const isOneDay =
                     !parent?.endDate || parent.endDate === parent.date
-                  if (
-                    value &&
-                    isOneDay &&
-                    parent?.startTime &&
-                    value <= parent.startTime
-                  ) {
-                    return "Klokkeslettet må være etter stengt fra-klokkeslettet"
-                  }
-                  return true
+                  if (!value || !isOneDay || !parent?.startTime) return true
+                  return value > parent.startTime
+                    ? true
+                    : "Klokkeslettet må være etter stengt fra-klokkeslettet"
                 }),
             }),
             defineField({
