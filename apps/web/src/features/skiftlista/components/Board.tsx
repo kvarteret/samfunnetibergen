@@ -1,0 +1,1640 @@
+"use client"
+
+import { ArrowLeftRight, Clock, X } from "lucide-react"
+import { useLocale, useTranslations } from "next-intl"
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react"
+
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { selectionControlVariants } from "@/components/ui/selection-control"
+import { Tag } from "@/components/ui/tag"
+import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup } from "@/components/ui/toggle-group"
+import { usePathname, useRouter } from "@/i18n/navigation"
+import { cn } from "@/lib/utils"
+import {
+  acceptSuggestions,
+  copyPreviousWeek,
+  movePlacement,
+  placeVolunteer,
+  rememberBar,
+  removePlacement,
+  removeQualification,
+  setPlacementTimes,
+  setQualification,
+  setTakesTrainees,
+  setVolunteerWeek,
+  setWeekState,
+} from "../actions/board"
+import {
+  addDays,
+  buildGrid,
+  dayAnswer,
+  filterPool,
+  isFree,
+  isoWeekNumber,
+  mergeCourseWarnings,
+  needsTrainingShift,
+  osloDay,
+  osloTime,
+  otherWantDays,
+  type PoolFilter,
+  placeFit,
+  rankByDay,
+  rankPool,
+  summarize,
+  timeOnShift,
+  trainingRoles,
+  weekCsv,
+} from "../domain/board"
+import type {
+  ActionResult,
+  BoardPlace,
+  BoardShift,
+  BoardWeek,
+  PoolMember,
+  ShiftWarning,
+  Suggestion,
+} from "../domain/types"
+
+type Selected = { place: BoardPlace; shift: BoardShift }
+type Failure = {
+  code: string
+  data: Record<string, unknown>
+}
+
+// A refusal a leader may confirm, as Personal sends it in confirmation_required.
+type Reason = { code: string; data: Record<string, unknown> }
+
+type Confirm = {
+  name: string
+  reasons: Reason[]
+  confirm: () => void
+}
+
+const card = "rounded-base border-2 border-border bg-card shadow-shadow"
+// The design system has no yellow tag; warnings use the orange secondary
+// colour so they read differently from the red problems.
+const warningTag = "border-secondary bg-secondary text-secondary-foreground"
+
+function daysUntil(day: string, today: string): number {
+  const ms = Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)
+  return Math.max(0, Math.round(ms / 86400000))
+}
+
+export function Board({
+  week,
+  pool,
+  suggestions,
+  hints,
+  today,
+}: {
+  week: BoardWeek
+  pool: PoolMember[]
+  suggestions: Suggestion[] | null
+  // The engine's suggestions for the week, for ranking the pool.
+  hints: Suggestion[]
+  today: string
+}) {
+  const t = useTranslations("Skiftlista")
+  const locale = useLocale()
+  const router = useRouter()
+  const pathname = usePathname()
+  const [selected, setSelected] = useState<Selected | null>(null)
+  // The person chosen first, when a leader starts from the pool.
+  const [chosen, setChosen] = useState<number | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const [confirm, setConfirm] = useState<Confirm | null>(null)
+  // The person whose qualifications are being changed.
+  const [qualifying, setQualifying] = useState<number | null>(null)
+  // Someone being moved to another place.
+  const [moving, setMoving] = useState<{
+    placementId: number
+    name: string
+  } | null>(null)
+  // The placement whose arrive and leave times are being set.
+  const [timing, setTiming] = useState<number | null>(null)
+  const [filters, setFilters] = useState<PoolFilter[]>([])
+  const [search, setSearch] = useState("")
+  const [pending, startTransition] = useTransition()
+  const [reportOpen, setReportOpen] = useState(false)
+  // A day picked in the header: the pool is sorted by the answers for that day.
+  const [day, setDay] = useState<string | null>(null)
+  const poolRef = useRef<HTMLElement>(null)
+  const poolHeight = useFitToScreen(poolRef)
+
+  // The board opens on this bar next time, unless the leader has their own.
+  useEffect(() => {
+    void rememberBar(week.group_id)
+  }, [week.group_id])
+
+  function downloadCsv() {
+    const csv = weekCsv(week, {
+      header: (["date", "shift", "time", "place", "name", "note"] as const).map(
+        key => t(`csv.${key}`),
+      ),
+      kind: kind => t(`kinds.${kind}`),
+      free: t("board.free"),
+      absent: t("board.absent"),
+    })
+    // The byte order mark makes Excel read the Norwegian letters right.
+    const blob = new Blob(["﻿", csv], { type: "text/csv;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `skiftlista-uke-${isoWeekNumber(week.week_start)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const grid = useMemo(() => buildGrid(week), [week])
+  const summary = useMemo(() => summarize(week, pool), [week, pool])
+  const names = useMemo(
+    () => new Map(pool.map(m => [m.volunteer_id, m.name])),
+    [pool],
+  )
+  const members = useMemo(
+    () => new Map(pool.map(m => [m.volunteer_id, m])),
+    [pool],
+  )
+  const chosenMember = chosen === null ? undefined : members.get(chosen)
+  const qualifyingMember =
+    qualifying === null ? undefined : members.get(qualifying)
+  const suggestedFor = useMemo(
+    () => new Map((suggestions ?? []).map(s => [s.place_id, s])),
+    [suggestions],
+  )
+  const dayShiftIds = day
+    ? week.shifts
+        .filter(s => !s.cancelled && osloDay(s.starts_at) === day)
+        .map(s => s.shift_id)
+    : []
+  const filteredPool = filterPool(pool, filters, search)
+  const weekShiftIds = week.shifts
+    .filter(s => !s.cancelled)
+    .map(s => s.shift_id)
+  // The engine's choice for the chosen place.
+  const suggestedHere = selected
+    ? (hints.find(h => h.place_id === selected.place.place_id)?.volunteer_id ??
+      null)
+    : null
+  // The shifts the pool is answering for: the chosen place's, or the day's.
+  const contextShiftIds = selected
+    ? [selected.shift.shift_id]
+    : day
+      ? dayShiftIds
+      : []
+  const visiblePool =
+    day && !selected
+      ? rankByDay(filteredPool, dayShiftIds, week.group_id, weekShiftIds)
+      : rankPool(
+          filteredPool,
+          selected
+            ? {
+                shiftId: selected.shift.shift_id,
+                kind: selected.place.place_kind,
+                trainedOnShift: selected.shift.places.flatMap(place =>
+                  place.placements
+                    .filter(p => !p.absent)
+                    .flatMap(p => members.get(p.volunteer_id)?.trains ?? []),
+                ),
+                suggested: suggestedHere,
+                requested: selected.shift.requested_by,
+                weekShiftIds,
+              }
+            : null,
+          week.group_id,
+        )
+  const weekdayLabel = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    timeZone: "UTC",
+  })
+  const dayLabel = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  })
+
+  function warningText(warning: ShiftWarning): string {
+    return t.has(`warnings.${warning.code}`)
+      ? t(`warnings.${warning.code}`, warning.data as Record<string, string>)
+      : t("warnings.unknown")
+  }
+
+  function run(
+    action: () => Promise<ActionResult>,
+    // When Personal asks the leader to confirm: who, and how to place them anyway.
+    confirmAs?: { name: string; confirm: () => void },
+    keepSelected = false,
+  ) {
+    setFailure(null)
+    startTransition(async () => {
+      const answer = await action()
+      if (answer.ok) {
+        if (!keepSelected) {
+          setSelected(null)
+          setChosen(null)
+          setMoving(null)
+          setTiming(null)
+        }
+      } else if (answer.code === "confirmation_required" && confirmAs) {
+        setConfirm({
+          ...confirmAs,
+          reasons: (answer.data.reasons as Reason[] | undefined) ?? [],
+        })
+      } else {
+        setFailure({ code: answer.code, data: answer.data })
+      }
+      router.refresh()
+    })
+  }
+
+  function placeOn(placeId: number, volunteerId: number, override = false) {
+    run(
+      () =>
+        placeVolunteer({
+          placeId,
+          volunteerId,
+          override,
+          version: week.version,
+        }),
+      {
+        name: members.get(volunteerId)?.name ?? "",
+        confirm: () => placeOn(placeId, volunteerId, true),
+      },
+    )
+  }
+
+  function moveTo(placeId: number, exchange: boolean, override = false) {
+    if (!moving) return
+    const current = moving
+    run(
+      () =>
+        movePlacement({
+          placementId: current.placementId,
+          placeId,
+          exchange,
+          override,
+          version: week.version,
+        }),
+      {
+        name: current.name,
+        confirm: () => {
+          setMoving(current)
+          moveTo(placeId, exchange, true)
+        },
+      },
+    )
+  }
+
+  // A refusal as text. A missing course is named, from the pool.
+  function reasonText(reason: Reason): string {
+    if (reason.code === "prerequisite_not_met") {
+      const course = pool
+        .flatMap(m => m.missing_courses)
+        .find(c => c.course_id === reason.data.course_id)
+      if (course) return t("confirm.missingCourse", { name: course.name })
+    }
+    if (reason.code === "not_qualified") {
+      return t("confirm.notQualified", {
+        kind: t(`kinds.${String(reason.data.place_kind)}`),
+      })
+    }
+    return t.has(`errors.${reason.code}`)
+      ? t(`errors.${reason.code}`, reason.data as Record<string, string>)
+      : t("errors.generic")
+  }
+
+  function place(volunteerId: number) {
+    if (selected) placeOn(selected.place.place_id, volunteerId)
+  }
+
+  function showSuggestions(show: boolean) {
+    const params = new URLSearchParams(window.location.search)
+    if (show) params.set("forslag", "1")
+    else params.delete("forslag")
+    router.push(`${pathname}?${params.toString()}`)
+  }
+
+  const needsShift = visiblePool.filter(m =>
+    needsTrainingShift(m, week.group_id),
+  )
+  const others = visiblePool.filter(m => !needsTrainingShift(m, week.group_id))
+  const trainedOnSelected = selected
+    ? selected.shift.places.flatMap(place =>
+        place.placements
+          .filter(p => !p.absent)
+          .flatMap(p => members.get(p.volunteer_id)?.trains ?? []),
+      )
+    : []
+
+  function renderMember(member: PoolMember) {
+    const answer = selected
+      ? member.wishes[String(selected.shift.shift_id)]
+      : day
+        ? (dayAnswer(member, dayShiftIds) ?? undefined)
+        : undefined
+    return (
+      <li key={member.volunteer_id}>
+        <button
+          type="button"
+          disabled={pending}
+          aria-pressed={selected ? undefined : chosen === member.volunteer_id}
+          aria-label={
+            selected ? undefined : t("pool.choosePerson", { name: member.name })
+          }
+          onClick={() =>
+            selected
+              ? place(member.volunteer_id)
+              : setChosen(
+                  chosen === member.volunteer_id ? null : member.volunteer_id,
+                )
+          }
+          className={cn(
+            selectionControlVariants({
+              selected: false,
+              size: "none",
+            }),
+            "flex w-full items-start justify-between gap-2 px-3 py-2 text-left",
+            {
+              "border-primary": member.trial !== null,
+              "border-2 border-primary bg-primary/10":
+                chosen === member.volunteer_id,
+            },
+          )}
+        >
+          <span className="flex flex-col">
+            <span className="font-heading">{member.name}</span>
+            {selected?.shift.requested_by.includes(member.volunteer_id) && (
+              <Tag
+                className="w-fit text-xs normal-case tracking-normal"
+                variant="outline"
+              >
+                {t("pool.requested")}
+              </Tag>
+            )}
+            {suggestedHere === member.volunteer_id && (
+              <Tag
+                className="w-fit text-xs normal-case tracking-normal"
+                variant="outline"
+              >
+                {t("pool.suggestedHere")}
+              </Tag>
+            )}
+            {contextShiftIds.length > 0 &&
+              otherWantDays(member, week.shifts, contextShiftIds).length >
+                0 && (
+                <span className="text-xs text-foreground-muted">
+                  {t("pool.alsoWants", {
+                    days: otherWantDays(member, week.shifts, contextShiftIds)
+                      .map(d => weekdayLabel.format(new Date(`${d}T12:00:00Z`)))
+                      .join(", "),
+                  })}
+                </span>
+              )}
+            <span className="text-xs text-foreground-muted">
+              {member.trial
+                ? `${t("pool.trial", { days: daysUntil(member.trial.ends_on, today) })} · ${
+                    member.trial.has_trial_shift
+                      ? t("pool.trialShift")
+                      : t("pool.noTrialShift")
+                  }`
+                : member.week_off
+                  ? t("pool.weekOff")
+                  : t("pool.shiftsThisWeek", {
+                      count: member.shifts_this_week,
+                    })}
+            </span>
+            {member.member_of !== week.group_id && (
+              <span className="text-xs text-foreground-muted">
+                {t("pool.otherGroup")}
+              </span>
+            )}
+            {selected &&
+              needsTrainingShift(member, week.group_id) &&
+              !trainedOnSelected.includes(selected.place.place_kind) && (
+                <span className="text-xs text-primary">
+                  {t("pool.noTrainerHere")}
+                </span>
+              )}
+            {member.missing_courses.length > 0 && (
+              <span className="text-xs text-primary">
+                {t("pool.missingCourses", {
+                  names: member.missing_courses.map(c => c.name).join(", "),
+                })}
+              </span>
+            )}
+            {member.training.map(progress => (
+              <span
+                key={progress.place_kind}
+                className="text-xs text-foreground-muted"
+              >
+                {t("pool.trainingProgress", {
+                  kind: t(`kinds.${progress.place_kind}`),
+                  // Past the number needed, "klar for godkjenning" says the rest.
+                  done: Math.min(progress.done, progress.required),
+                  required: progress.required,
+                })}
+                {progress.ready && ` · ${t("pool.readyToApprove")}`}
+              </span>
+            ))}
+            {member.week_note && (
+              <span className="text-xs italic text-foreground-muted">
+                «{member.week_note}»
+              </span>
+            )}
+          </span>
+          {(selected || day) && (
+            <Tag
+              className="shrink-0 whitespace-nowrap normal-case tracking-normal"
+              variant={
+                answer === "cannot"
+                  ? "destructive"
+                  : answer === "want"
+                    ? "success"
+                    : "outline"
+              }
+            >
+              {t(`wish.${answer ?? "none"}`)}
+            </Tag>
+          )}
+        </button>
+        <TrainsToggles
+          disabled={pending}
+          member={member}
+          onToggle={(kind, on) =>
+            run(
+              () =>
+                setTakesTrainees({
+                  groupId: week.group_id,
+                  volunteerId: member.volunteer_id,
+                  placeKind: kind,
+                  takesTrainees: on,
+                }),
+              undefined,
+              true,
+            )
+          }
+        />
+        <button
+          type="button"
+          disabled={pending}
+          aria-label={t("qualifications.openFor", { name: member.name })}
+          onClick={() => setQualifying(member.volunteer_id)}
+          className="mt-1 text-xs text-foreground-muted underline underline-offset-2 hover:text-foreground"
+        >
+          {t("qualifications.open")}
+        </button>
+      </li>
+    )
+  }
+
+  const errorText = failure
+    ? failure.code === "not_found" && failure.data.kind === "Qualification"
+      ? t("errors.qualificationElsewhere")
+      : t.has(`errors.${failure.code}`)
+        ? t(`errors.${failure.code}`, failure.data as Record<string, string>)
+        : t("errors.generic")
+    : null
+
+  return (
+    <div className="flex flex-col gap-6">
+      {week.state === "draft" && (
+        <Alert variant="warm">
+          <AlertDescription>{t("header.draftNotice")}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap gap-2">
+          {summary.problems > 0 && (
+            <Tag variant="destructive">
+              {t("counters.problems", { count: summary.problems })}
+            </Tag>
+          )}
+          {summary.warnings > 0 && (
+            <Tag className={warningTag}>
+              {t("counters.warnings", { count: summary.warnings })}
+            </Tag>
+          )}
+          <Tag>{t("counters.free", { count: summary.free })}</Tag>
+          {summary.trialWithoutShift.length > 0 && (
+            <Tag className={warningTag}>
+              {t("counters.trialWithoutShift", {
+                count: summary.trialWithoutShift.length,
+              })}
+            </Tag>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {week.state === "draft" && (
+            <Button
+              disabled={pending}
+              onClick={() =>
+                run(() =>
+                  copyPreviousWeek({
+                    groupId: week.group_id,
+                    week: week.week_start,
+                    fromWeek: addDays(week.week_start, -7),
+                  }),
+                )
+              }
+              size="sm"
+              variant="neutral"
+            >
+              {t("actions.copyPrevious")}
+            </Button>
+          )}
+          <Button onClick={downloadCsv} size="sm" variant="neutral">
+            {t("actions.exportCsv")}
+          </Button>
+          <Button
+            aria-expanded={reportOpen}
+            onClick={() => setReportOpen(open => !open)}
+            size="sm"
+            variant="neutral"
+          >
+            {t("actions.reportBug")}
+          </Button>
+          <Button
+            disabled={pending}
+            onClick={() => showSuggestions(suggestions === null)}
+            size="sm"
+            variant="neutral"
+          >
+            {suggestions === null
+              ? t("actions.suggest")
+              : t("actions.hideSuggestions")}
+          </Button>
+          {suggestions !== null && suggestions.length > 0 && (
+            <Button
+              disabled={pending}
+              onClick={() =>
+                run(() =>
+                  acceptSuggestions({
+                    pairs: suggestions.map(s => ({
+                      placeId: s.place_id,
+                      volunteerId: s.volunteer_id,
+                    })),
+                    version: week.version,
+                  }),
+                )
+              }
+              size="sm"
+              variant="neutral"
+            >
+              {t("actions.acceptAll", { count: suggestions.length })}
+            </Button>
+          )}
+          <Button
+            disabled={pending}
+            onClick={() =>
+              run(() =>
+                setWeekState({
+                  groupId: week.group_id,
+                  week: week.week_start,
+                  publish: week.state === "draft",
+                  version: week.version,
+                }),
+              )
+            }
+            size="sm"
+            variant={week.state === "draft" ? "default" : "neutral"}
+          >
+            {week.state === "draft"
+              ? t("actions.publish")
+              : t("actions.unpublish")}
+          </Button>
+        </div>
+      </div>
+
+      {reportOpen && (
+        <ReportProblem
+          page={`${pathname}?bar=${week.group_id}&uke=${week.week_start}`}
+          onDone={() => setReportOpen(false)}
+        />
+      )}
+      {suggestions !== null && suggestions.length === 0 && (
+        <Alert>
+          <AlertDescription>{t("actions.noSuggestions")}</AlertDescription>
+        </Alert>
+      )}
+      {chosenMember && (
+        <Alert>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <p>{t("pool.chosenPerson", { name: chosenMember.name })}</p>
+            <Button onClick={() => setChosen(null)} size="sm" variant="neutral">
+              {t("actions.clearChoice")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {moving && (
+        <Alert>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <p>{t("move.banner", { name: moving.name })}</p>
+            <Button onClick={() => setMoving(null)} size="sm" variant="neutral">
+              {t("move.cancel")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {failure && !qualifyingMember && (
+        <Alert variant="destructive">
+          <AlertDescription>
+            <p>{errorText}</p>
+          </AlertDescription>
+        </Alert>
+      )}
+      {confirm && (
+        <ConfirmPlacement
+          name={confirm.name}
+          reasons={confirm.reasons.map(reasonText)}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            const go = confirm.confirm
+            setConfirm(null)
+            go()
+          }}
+        />
+      )}
+      {qualifyingMember && (
+        <QualificationsDialog
+          disabled={pending}
+          error={errorText}
+          member={qualifyingMember}
+          onClose={() => setQualifying(null)}
+          onWeek={patch =>
+            run(
+              () =>
+                setVolunteerWeek({
+                  volunteerId: qualifyingMember.volunteer_id,
+                  week: week.week_start,
+                  ...patch,
+                }),
+              undefined,
+              true,
+            )
+          }
+          onChange={(kind, status) =>
+            run(
+              () =>
+                status === "none"
+                  ? removeQualification({
+                      groupId: week.group_id,
+                      volunteerId: qualifyingMember.volunteer_id,
+                      placeKind: kind,
+                    })
+                  : setQualification({
+                      groupId: week.group_id,
+                      volunteerId: qualifyingMember.volunteer_id,
+                      placeKind: kind,
+                      status,
+                    }),
+              undefined,
+              true,
+            )
+          }
+        />
+      )}
+      {pending && (
+        <p aria-live="polite" className="text-foreground-muted">
+          {t("actions.working")}
+        </p>
+      )}
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        {week.shifts.length === 0 ? (
+          <p className="text-foreground-muted">{t("board.noShifts")}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <div
+              className="grid min-w-[40rem] gap-x-2 gap-y-2"
+              style={{
+                gridTemplateColumns: `repeat(${grid.days.length}, minmax(0, 1fr))`,
+              }}
+            >
+              {grid.days.map(d => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={day === d}
+                  aria-label={t("pool.showDay", {
+                    day: dayLabel.format(new Date(`${d}T12:00:00Z`)),
+                  })}
+                  onClick={() => setDay(day === d ? null : d)}
+                  className={cn(
+                    "cursor-pointer rounded-base px-2 py-1 text-left font-heading transition-colors hover:bg-secondary/40 focus-visible:outline-2 focus-visible:outline-primary",
+                    {
+                      "bg-secondary text-secondary-foreground hover:bg-secondary":
+                        day === d,
+                    },
+                  )}
+                >
+                  {dayLabel.format(new Date(`${d}T12:00:00Z`))}
+                </button>
+              ))}
+              {grid.rows.map(row => (
+                <RowCells
+                  key={`${row.title}-${row.cells.flat()[0]?.shift_id}`}
+                  title={row.title}
+                  days={grid.days}
+                  cells={row.cells}
+                  activeDay={day}
+                >
+                  {(shift: BoardShift) => (
+                    <div
+                      className={cn(card, "flex flex-col gap-2 p-2", {
+                        "opacity-60": shift.cancelled,
+                      })}
+                    >
+                      <div className="flex items-baseline justify-between gap-2 text-sm">
+                        <span className="text-foreground-muted">
+                          {osloTime(shift.starts_at)}–{osloTime(shift.ends_at)}
+                          {shift.title !== row.title && (
+                            <span className="block font-heading text-foreground">
+                              {shift.title}
+                            </span>
+                          )}
+                        </span>
+                        {shift.cancelled && (
+                          <Tag variant="outline">{t("board.cancelled")}</Tag>
+                        )}
+                      </div>
+                      {shift.places.map(place => {
+                        const free = isFree(place)
+                        const isSelected =
+                          selected?.place.place_id === place.place_id
+                        const suggestion = suggestedFor.get(place.place_id)
+                        const fit = chosenMember
+                          ? placeFit(chosenMember, shift, place)
+                          : null
+                        return (
+                          <div
+                            key={place.place_id}
+                            className="flex flex-col gap-1"
+                          >
+                            {place.placements.map(p => (
+                              <div
+                                key={p.placement_id}
+                                className="flex min-w-0 flex-col gap-1 rounded-base border border-border px-2 py-1 text-sm"
+                              >
+                                {/* The kind and the remove button on one line, so the name and
+                                    the labels below get the whole width. */}
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-xs uppercase tracking-widest text-foreground-muted">
+                                    {t(`kinds.${place.place_kind}`)}
+                                  </span>
+                                  <span className="flex items-center">
+                                    {moving &&
+                                    moving.placementId !== p.placement_id ? (
+                                      <button
+                                        type="button"
+                                        disabled={pending}
+                                        onClick={() =>
+                                          moveTo(place.place_id, true)
+                                        }
+                                        className="focus-brutal rounded-base px-1 text-xs underline underline-offset-2"
+                                      >
+                                        {t("move.swap")}
+                                      </button>
+                                    ) : (
+                                      <>
+                                        <button
+                                          type="button"
+                                          aria-label={t("move.start", {
+                                            name: p.name,
+                                          })}
+                                          aria-pressed={
+                                            moving?.placementId ===
+                                            p.placement_id
+                                          }
+                                          disabled={pending}
+                                          onClick={() =>
+                                            setMoving(
+                                              moving?.placementId ===
+                                                p.placement_id
+                                                ? null
+                                                : {
+                                                    placementId: p.placement_id,
+                                                    name: p.name,
+                                                  },
+                                            )
+                                          }
+                                          className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
+                                        >
+                                          <ArrowLeftRight
+                                            aria-hidden="true"
+                                            className="size-4"
+                                          />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          aria-label={t("times.open", {
+                                            name: p.name,
+                                          })}
+                                          aria-pressed={
+                                            timing === p.placement_id
+                                          }
+                                          disabled={pending}
+                                          onClick={() =>
+                                            setTiming(
+                                              timing === p.placement_id
+                                                ? null
+                                                : p.placement_id,
+                                            )
+                                          }
+                                          className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
+                                        >
+                                          <Clock
+                                            aria-hidden="true"
+                                            className="size-4"
+                                          />
+                                        </button>
+                                      </>
+                                    )}
+                                    <button
+                                      type="button"
+                                      aria-label={t("actions.remove", {
+                                        name: p.name,
+                                      })}
+                                      disabled={pending}
+                                      onClick={() =>
+                                        run(() =>
+                                          removePlacement({
+                                            placementId: p.placement_id,
+                                            version: week.version,
+                                          }),
+                                        )
+                                      }
+                                      className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
+                                    >
+                                      <X
+                                        aria-hidden="true"
+                                        className="size-4"
+                                      />
+                                    </button>
+                                  </span>
+                                </div>
+                                <div className="flex min-w-0 flex-col items-start gap-1">
+                                  <span
+                                    className={cn({ "line-through": p.absent })}
+                                  >
+                                    {p.name}
+                                  </span>
+                                  {(p.arrives_at || p.leaves_at) && (
+                                    <span className="text-xs text-foreground-muted">
+                                      {osloTime(
+                                        p.arrives_at ?? shift.starts_at,
+                                      )}
+                                      –{osloTime(p.leaves_at ?? shift.ends_at)}
+                                    </span>
+                                  )}
+                                  {timing === p.placement_id && (
+                                    <PlacementTimes
+                                      disabled={pending}
+                                      ends={osloTime(shift.ends_at)}
+                                      from={osloTime(
+                                        p.arrives_at ?? shift.starts_at,
+                                      )}
+                                      starts={osloTime(shift.starts_at)}
+                                      to={osloTime(
+                                        p.leaves_at ?? shift.ends_at,
+                                      )}
+                                      onCancel={() => setTiming(null)}
+                                      onSave={(from, to) =>
+                                        run(() =>
+                                          setPlacementTimes({
+                                            placementId: p.placement_id,
+                                            arrivesAt:
+                                              from === osloTime(shift.starts_at)
+                                                ? null
+                                                : timeOnShift(shift, from),
+                                            leavesAt:
+                                              to === osloTime(shift.ends_at)
+                                                ? null
+                                                : timeOnShift(shift, to),
+                                            version: week.version,
+                                          }),
+                                        )
+                                      }
+                                    />
+                                  )}
+                                  {trainingRoles(shift, members).has(
+                                    p.placement_id,
+                                  ) && (
+                                    <Tag
+                                      className="max-w-full text-xs whitespace-nowrap normal-case tracking-normal"
+                                      variant="outline"
+                                    >
+                                      {t(
+                                        `roles.${trainingRoles(shift, members).get(p.placement_id)}`,
+                                      )}
+                                    </Tag>
+                                  )}
+                                  {p.absent && (
+                                    <Tag
+                                      className="text-xs"
+                                      variant="destructive"
+                                    >
+                                      {t("board.absent")}
+                                    </Tag>
+                                  )}
+                                  {mergeCourseWarnings(p.warnings).map(w => (
+                                    <Tag
+                                      key={`${w.code}-${JSON.stringify(w.data)}`}
+                                      className={cn(
+                                        "max-w-full text-xs whitespace-nowrap normal-case tracking-normal",
+                                        w.severity !== "problem" && warningTag,
+                                      )}
+                                      variant={
+                                        w.severity === "problem"
+                                          ? "destructive"
+                                          : "neutral"
+                                      }
+                                    >
+                                      {warningText(w)}
+                                    </Tag>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {free && !shift.cancelled && (
+                              <button
+                                type="button"
+                                aria-pressed={
+                                  chosenMember ? undefined : isSelected
+                                }
+                                aria-label={t(
+                                  chosenMember
+                                    ? "board.insertLabel"
+                                    : "board.selectPlace",
+                                  {
+                                    name: chosenMember?.name ?? "",
+                                    kind: t(`kinds.${place.place_kind}`),
+                                    shift: `${dayLabel.format(new Date(`${osloDay(shift.starts_at)}T12:00:00Z`))} ${shift.title} ${osloTime(shift.starts_at)}`,
+                                  },
+                                )}
+                                disabled={pending}
+                                onClick={() =>
+                                  moving
+                                    ? moveTo(place.place_id, false)
+                                    : chosenMember
+                                      ? placeOn(
+                                          place.place_id,
+                                          chosenMember.volunteer_id,
+                                        )
+                                      : setSelected(
+                                          isSelected ? null : { place, shift },
+                                        )
+                                }
+                                className={cn(
+                                  "focus-brutal flex flex-col items-start rounded-base border-2 border-dashed px-2 py-1 text-left text-sm",
+                                  fit
+                                    ? {
+                                        "border-success bg-success/10":
+                                          fit.tone === "good",
+                                        "border-secondary": fit.tone === "ok",
+                                        "border-border opacity-60":
+                                          fit.tone === "poor",
+                                      }
+                                    : isSelected
+                                      ? "border-primary text-primary"
+                                      : suggestion
+                                        ? "border-primary/50 bg-primary/5"
+                                        : "border-border text-foreground-muted",
+                                )}
+                              >
+                                <span className="text-xs uppercase tracking-widest">
+                                  {t(`kinds.${place.place_kind}`)}
+                                </span>
+                                {fit && chosenMember ? (
+                                  <>
+                                    <span className="font-heading">
+                                      {t("board.insert", {
+                                        name: chosenMember.name,
+                                      })}
+                                    </span>
+                                    {fit.replaces && (
+                                      <span className="text-xs text-foreground-muted">
+                                        {t("board.replaces", {
+                                          name: fit.replaces,
+                                        })}
+                                      </span>
+                                    )}
+                                    {fit.missingCourses.map(course => (
+                                      <span
+                                        key={course}
+                                        className="text-xs text-primary"
+                                      >
+                                        {t("board.missingCourse", {
+                                          name: course,
+                                        })}
+                                      </span>
+                                    ))}
+                                    {fit.notes.map(note => (
+                                      <span
+                                        key={note}
+                                        className="text-xs text-primary"
+                                      >
+                                        {t(`board.notes.${note}`)}
+                                      </span>
+                                    ))}
+                                  </>
+                                ) : moving ? (
+                                  t("move.here", { name: moving.name })
+                                ) : isSelected ? (
+                                  t("board.choose")
+                                ) : suggestion ? (
+                                  `${t("board.suggested")}${suggestion.role ? ` (${t(`roles.${suggestion.role}`)})` : ""}: ${names.get(suggestion.volunteer_id) ?? ""}`
+                                ) : (
+                                  t("board.free")
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                      {shift.warnings.map(w => (
+                        <Tag
+                          key={`${w.code}-${JSON.stringify(w.data)}`}
+                          className={cn(
+                            "max-w-full text-xs whitespace-nowrap normal-case tracking-normal",
+                            w.severity !== "problem" && warningTag,
+                          )}
+                          variant={
+                            w.severity === "problem" ? "destructive" : "neutral"
+                          }
+                        >
+                          {warningText(w)}
+                        </Tag>
+                      ))}
+                      <span className="text-xs text-foreground-muted">
+                        {t("board.answers", shift.wish_counts)}
+                      </span>
+                      {week.state === "published" &&
+                        !shift.cancelled &&
+                        shift.requested_by.length > 0 && (
+                          <Tag
+                            className="w-fit text-xs normal-case tracking-normal"
+                            variant="outline"
+                          >
+                            {t("board.requests", {
+                              count: shift.requested_by.length,
+                            })}
+                          </Tag>
+                        )}
+                      {chosenMember && (
+                        <span className="text-xs font-heading">
+                          {t("board.answerOf", {
+                            name: chosenMember.name,
+                            answer: t(
+                              `wish.${(chosenMember.week_off ? null : chosenMember.wishes[String(shift.shift_id)]) ?? "none"}`,
+                            ).toLocaleLowerCase(locale),
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </RowCells>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Beside the board the pool stays in view and only its list scrolls,
+            so the bottom of the pool is reached without scrolling the page. */}
+        <aside
+          ref={poolRef}
+          className={cn(
+            card,
+            "flex max-h-[36rem] min-h-0 flex-col gap-4 p-4 xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:self-start",
+            { "border-secondary": day !== null && !selected },
+          )}
+          style={poolHeight ? { maxHeight: poolHeight } : undefined}
+        >
+          <h2 className="font-heading text-2xl">{t("pool.title")}</h2>
+          {day && !selected ? (
+            <div className="flex items-start justify-between gap-2 rounded-base bg-secondary/30 p-2 text-sm">
+              <span>
+                {t("pool.sortedByDay", {
+                  day: dayLabel.format(new Date(`${day}T12:00:00Z`)),
+                })}
+              </span>
+              <Button size="sm" variant="neutral" onClick={() => setDay(null)}>
+                {t("pool.clearDay")}
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-foreground-muted">
+              {selected
+                ? t("pool.selected", {
+                    shift: `${selected.shift.title} ${osloTime(selected.shift.starts_at)}`,
+                    kind: t(`kinds.${selected.place.place_kind}`),
+                  })
+                : t("pool.pickPlace")}
+            </p>
+          )}
+          <Input
+            aria-label={t("pool.search")}
+            onChange={event => setSearch(event.target.value)}
+            placeholder={t("pool.search")}
+            value={search}
+          />
+          <ToggleGroup<PoolFilter>
+            onValueChange={setFilters}
+            options={(
+              ["noShift", "skiftleder", "notAnswered", "trial"] as const
+            ).map(value => ({ value, label: t(`pool.filters.${value}`) }))}
+            size="default"
+            value={filters}
+          />
+          <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
+            {needsShift.length > 0 && (
+              <section
+                aria-labelledby="needs-shift"
+                className="flex flex-col gap-2"
+              >
+                <h3 id="needs-shift" className="font-heading">
+                  {t("pool.needsShift")}
+                </h3>
+                <ul className="flex flex-col gap-2">
+                  {needsShift.map(renderMember)}
+                </ul>
+              </section>
+            )}
+            <section
+              aria-labelledby="everyone-else"
+              className="flex flex-col gap-2"
+            >
+              {needsShift.length > 0 && (
+                <h3 id="everyone-else" className="font-heading">
+                  {t("pool.others")}
+                </h3>
+              )}
+              <ul className="flex flex-col gap-2">
+                {visiblePool.length === 0 && (
+                  <li className="text-foreground-muted">{t("pool.empty")}</li>
+                )}
+                {others.map(renderMember)}
+              </ul>
+            </section>
+          </div>
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+// Matches xl:top-24 on the pool, below the site's sticky header.
+const STICKY_TOP = 96
+const BOTTOM_GAP = 16
+// Below this the list would be too short to use; the pool then scrolls with the page.
+const MIN_POOL_HEIGHT = 420
+
+/**
+ * The height that keeps the pool beside the board fully on screen when the page
+ * opens, from where it starts down to the bottom of the window. Once the page
+ * is scrolled the pool sticks below the header with the same height. Only when
+ * the pool is beside the board (xl); below that it keeps its fixed height.
+ */
+function useFitToScreen(ref: RefObject<HTMLElement | null>): number | null {
+  const [height, setHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 80rem)")
+    function measure() {
+      const element = ref.current
+      if (!element || !wide.matches) {
+        setHeight(null)
+        return
+      }
+      // The grid the pool sits in, not the pool: once stuck, the pool's own top
+      // is where it sticks, not where it starts.
+      const start = element.parentElement ?? element
+      const top = start.getBoundingClientRect().top + window.scrollY
+      const room = window.innerHeight - BOTTOM_GAP
+      setHeight(
+        Math.round(
+          Math.min(room - STICKY_TOP, Math.max(MIN_POOL_HEIGHT, room - top)),
+        ),
+      )
+    }
+    measure()
+    // Alerts and counters above the board move the pool when they come and go.
+    const observer = new ResizeObserver(measure)
+    observer.observe(document.body)
+    window.addEventListener("resize", measure)
+    wide.addEventListener("change", measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", measure)
+      wide.removeEventListener("change", measure)
+    }
+  }, [ref])
+  return height
+}
+
+function RowCells({
+  title,
+  days,
+  cells,
+  activeDay,
+  children,
+}: {
+  title: string
+  days: string[]
+  cells: BoardShift[][]
+  activeDay: string | null
+  children: (shift: BoardShift) => ReactNode
+}) {
+  return (
+    <>
+      {/* The row's name as a heading across the days, so the days get the width. */}
+      <div className="col-span-full pt-3 font-heading text-lg">{title}</div>
+      {days.map((day, i) => (
+        <div
+          key={`${title}-${day}`}
+          className={cn("flex flex-col gap-2 rounded-base", {
+            "bg-secondary/30 outline-4 outline-secondary/30": day === activeDay,
+          })}
+        >
+          {cells[i].map(shift => (
+            <div key={shift.shift_id}>{children(shift)}</div>
+          ))}
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** "Lærer opp nye" and "Lærer opp skiftledere", for the approved. On from the start. */
+function TrainsToggles({
+  member,
+  disabled,
+  onToggle,
+}: {
+  member: PoolMember
+  disabled: boolean
+  onToggle: (kind: "skjenker" | "skiftleder", on: boolean) => void
+}) {
+  const t = useTranslations("Skiftlista.pool")
+  // Only approved skiftledere train, new members ("skjenker") or skiftledere.
+  if (member.qualifications.skiftleder !== "approved") return null
+  const kinds = (["skjenker", "skiftleder"] as const).filter(
+    kind => member.qualifications[kind] === "approved",
+  )
+  if (kinds.length === 0) return null
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {kinds.map(kind => {
+        const on = member.trains.includes(kind)
+        return (
+          <button
+            key={kind}
+            type="button"
+            aria-pressed={on}
+            aria-label={`${kind === "skjenker" ? t("trainsNew") : t("trainsSkiftleder")}: ${member.name}`}
+            disabled={disabled}
+            onClick={() => onToggle(kind, !on)}
+            className={cn(
+              selectionControlVariants({
+                selected: on,
+                size: "none",
+                appearance: "soft",
+              }),
+              "px-2 py-0.5 text-xs",
+            )}
+          >
+            {kind === "skjenker" ? t("trainsNew") : t("trainsSkiftleder")}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * "Meld feil": sent through the website's /api/feedback, which forwards it to
+ * Kvarteret Personal, which makes a Linear issue, as the site's other
+ * feedback does.
+ */
+const dialogClass =
+  "m-auto w-full max-w-md rounded-sm border-2 border-border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/50"
+
+/** A modal <dialog>, opened when it mounts, like the booking form's terms. */
+function useModal(onClose: () => void) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (dialog && !dialog.open) dialog.showModal()
+    // Escape closes the dialog; tell the board.
+    dialog?.addEventListener("close", onClose)
+    return () => dialog?.removeEventListener("close", onClose)
+  }, [onClose])
+  return ref
+}
+
+/** Asks the leader before placing someone the rules would refuse. */
+function ConfirmPlacement({
+  name,
+  reasons,
+  onConfirm,
+  onCancel,
+}: {
+  name: string
+  reasons: string[]
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const t = useTranslations("Skiftlista.confirm")
+  const ref = useModal(onCancel)
+  return (
+    <dialog aria-labelledby="confirm-title" className={dialogClass} ref={ref}>
+      <div className="flex flex-col gap-4 p-6">
+        <h2 id="confirm-title" className="font-heading text-xl">
+          {t("title")}
+        </h2>
+        <p>{t("intro", { name })}</p>
+        <ul className="list-disc pl-5">
+          {reasons.map(reason => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+        <p className="text-sm text-foreground-muted">{t("after")}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button onClick={onCancel} size="sm" variant="neutral">
+            {t("cancel")}
+          </Button>
+          <Button autoFocus onClick={onConfirm} size="sm">
+            {t("ok")}
+          </Button>
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+type QualificationChoice = "none" | "in_training" | "approved"
+const QUALIFICATION_KINDS = ["skjenker", "skiftleder", "kokk"] as const
+
+/**
+ * Gives, approves or removes a qualification on this bar, without a verv and
+ * so without penguin points: for example kokk for someone who was a chef and
+ * now works in a bar.
+ */
+function QualificationsDialog({
+  member,
+  disabled,
+  error,
+  onWeek,
+  onChange,
+  onClose,
+}: {
+  member: PoolMember
+  disabled: boolean
+  // What went wrong with the last change, shown in the dialog.
+  error: string | null
+  onWeek: (patch: { off?: boolean; note?: string | null }) => void
+  onChange: (
+    kind: (typeof QUALIFICATION_KINDS)[number],
+    status: QualificationChoice,
+  ) => void
+  onClose: () => void
+}) {
+  const t = useTranslations("Skiftlista")
+  const ref = useModal(onClose)
+  const [note, setNote] = useState(member.week_note ?? "")
+  const noteId = useId()
+  return (
+    <dialog
+      aria-labelledby="qualifications-title"
+      className={dialogClass}
+      ref={ref}
+    >
+      <div className="flex flex-col gap-4 p-6">
+        <h2 id="qualifications-title" className="font-heading text-xl">
+          {member.name}
+        </h2>
+        <h3 className="font-heading">{t("qualifications.heading")}</h3>
+        <p className="text-sm text-foreground-muted">
+          {t("qualifications.intro")}
+        </p>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {QUALIFICATION_KINDS.map(kind => (
+          <div key={kind} className="flex flex-col gap-1">
+            <span id={`q-${kind}`} className="font-heading">
+              {t(`kinds.${kind}`)}
+            </span>
+            <SegmentedControl<QualificationChoice>
+              aria-labelledby={`q-${kind}`}
+              onValueChange={value => {
+                if (!disabled) onChange(kind, value)
+              }}
+              options={(["none", "in_training", "approved"] as const).map(
+                value => ({
+                  value,
+                  label: t(`qualifications.${value}`),
+                  disabled,
+                }),
+              )}
+              value={member.qualifications[kind] ?? "none"}
+            />
+          </div>
+        ))}
+        <h3 className="font-heading">{t("weekPanel.heading")}</h3>
+        <label className="flex items-center gap-2">
+          <input
+            checked={member.week_off}
+            className="size-4 accent-primary"
+            disabled={disabled}
+            onChange={event => onWeek({ off: event.target.checked })}
+            type="checkbox"
+          />
+          {t("weekPanel.off")}
+        </label>
+        <label className="flex flex-col gap-1" htmlFor={noteId}>
+          <span className="text-sm">{t("weekPanel.note")}</span>
+          <Textarea
+            id={noteId}
+            maxLength={500}
+            onChange={event => setNote(event.target.value)}
+            rows={2}
+            value={note}
+          />
+        </label>
+        <div className="flex justify-end">
+          <Button
+            disabled={disabled || note === (member.week_note ?? "")}
+            onClick={() => onWeek({ note: note.trim() === "" ? null : note })}
+            size="sm"
+            variant="neutral"
+          >
+            {t("weekPanel.saveNote")}
+          </Button>
+        </div>
+        <div className="flex justify-end">
+          <Button onClick={onClose} size="sm" variant="neutral">
+            {t("qualifications.close")}
+          </Button>
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+/** Arrive and leave times for one person on a shift, for sharing a place. */
+function PlacementTimes({
+  from,
+  to,
+  starts,
+  ends,
+  disabled,
+  onSave,
+  onCancel,
+}: {
+  from: string
+  to: string
+  starts: string
+  ends: string
+  disabled: boolean
+  onSave: (from: string, to: string) => void
+  onCancel: () => void
+}) {
+  const t = useTranslations("Skiftlista.times")
+  const [arrives, setArrives] = useState(from)
+  const [leaves, setLeaves] = useState(to)
+  const id = useId()
+  return (
+    <div className="flex w-full flex-col gap-2 rounded-base border border-border p-2">
+      <label
+        className="flex items-center justify-between gap-2 text-xs"
+        htmlFor={`${id}-from`}
+      >
+        {t("from")}
+        <Input
+          id={`${id}-from`}
+          className="w-24"
+          onChange={event => setArrives(event.target.value)}
+          type="time"
+          value={arrives}
+        />
+      </label>
+      <label
+        className="flex items-center justify-between gap-2 text-xs"
+        htmlFor={`${id}-to`}
+      >
+        {t("to")}
+        <Input
+          id={`${id}-to`}
+          className="w-24"
+          onChange={event => setLeaves(event.target.value)}
+          type="time"
+          value={leaves}
+        />
+      </label>
+      <div className="flex flex-wrap gap-1">
+        <Button
+          disabled={disabled}
+          onClick={() => onSave(arrives, leaves)}
+          size="sm"
+        >
+          {t("save")}
+        </Button>
+        <Button
+          disabled={disabled}
+          onClick={() => onSave(starts, ends)}
+          size="sm"
+          variant="neutral"
+        >
+          {t("whole")}
+        </Button>
+        <Button onClick={onCancel} size="sm" variant="neutral">
+          {t("cancel")}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function ReportProblem({ page, onDone }: { page: string; onDone: () => void }) {
+  const t = useTranslations("Skiftlista.report")
+  const [message, setMessage] = useState("")
+  const [state, setState] = useState<
+    "idle" | "sending" | "sent" | "failed" | "empty"
+  >("idle")
+
+  async function send() {
+    if (!message.trim()) {
+      setState("empty")
+      return
+    }
+    setState("sending")
+    try {
+      const response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message,
+          type: "bug",
+          page: `skiftlista ${page}`,
+        }),
+      })
+      setState(response.ok ? "sent" : "failed")
+      if (response.ok) setMessage("")
+    } catch {
+      setState("failed")
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-base border-2 border-border bg-card p-4">
+      <label className="font-heading" htmlFor="skiftlista-report">
+        {t("label")}
+      </label>
+      <Textarea
+        id="skiftlista-report"
+        aria-invalid={state === "empty"}
+        onChange={event => {
+          setMessage(event.target.value)
+          if (state === "empty") setState("idle")
+        }}
+        placeholder={t("placeholder")}
+        rows={4}
+        value={message}
+      />
+      {state === "empty" && (
+        <p className="text-sm text-destructive">{t("empty")}</p>
+      )}
+      {state === "sent" && <p aria-live="polite">{t("sent")}</p>}
+      {state === "failed" && (
+        <p className="text-sm text-destructive" role="alert">
+          {t("failed")}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button disabled={state === "sending"} onClick={send} size="sm">
+          {t("send")}
+        </Button>
+        <Button onClick={onDone} size="sm" variant="neutral">
+          {t("close")}
+        </Button>
+      </div>
+    </div>
+  )
+}
