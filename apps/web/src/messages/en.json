@@ -865,16 +865,9 @@
   "Roseball": {
     "metaTitle": "Roseball – Samfunnet i Bergen",
     "metaDescription": "Roseball at Det Akademiske Kvarter. Pick an animal and play with everyone who is here right now.",
-    "pickTitle": "Pick your animal",
-    "pickIntro": "You steer it yourself, and everyone who is here sees each other.",
     "penguin": "Penguin",
     "hedgehog": "Hedgehog",
     "pickAs": "Join as {animal}",
-    "title": "Roseball",
-    "subtitle": "Samfunnet i Bergen",
-    "controlsHint": "WASD or arrow keys. Hold ↑ to jump higher, tap again to double jump, ↓ to drop down.",
-    "online": "{count, plural, =0 {Just you here now} one {# other here now} other {# others here now}}",
-    "offline": "You are playing on your own right now",
-    "switchAnimal": "Switch animal"
+    "title": "Roseball"
   }
 }
