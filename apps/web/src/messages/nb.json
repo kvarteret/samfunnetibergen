@@ -657,6 +657,8 @@
     "partyControlOff": "Av",
     "partyPenguin": "Pingvin",
     "partyHedgehog": "Pinnsvin",
+    "partySkunk": "Stinkdyr",
+    "partyBadger": "Grevling",
     "partyControlHint": "WASD eller ← ↑ → ↓",
     "partyMultiplayer": "Spill med andre",
     "partyMultiplayerJoin": "Velg et dyr å styre for å bli med selv.",
@@ -864,6 +866,8 @@
     "metaDescription": "Roseball på Det Akademiske Kvarter. Velg et dyr og lek med alle som er her nå.",
     "penguin": "Pingvin",
     "hedgehog": "Pinnsvin",
+    "skunk": "Stinkdyr",
+    "badger": "Grevling",
     "pickAs": "Bli med som {animal}",
     "title": "Roseball"
   }

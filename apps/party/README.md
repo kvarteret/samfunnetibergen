@@ -53,12 +53,12 @@ npm --workspace @samfunnet/party run deploy
 ## Central infoskjerm controls
 
 Open `/infoskjerm` on the physical display. Open `/infoskjerm?player=Anna` on
-one or more phones to join. Each connection gets a random penguin or hedgehog;
-names are internal and never displayed or included in the screen roster.
-Repeated names and animals still create separate players. The controller shows
-the assigned animal and touch arrows, with WASD and arrow-key support too.
-Hold ↑ for a higher jump, tap it again for a double jump, and use ↓ to drop
-through a ledge.
+one or more phones to join. Each connection gets a random penguin, hedgehog,
+skunk or badger; names are internal and never displayed or included in the
+screen roster. Repeated names and animals still create separate players. The
+controller shows the assigned animal and touch arrows, with WASD and arrow-key
+support too. Hold ↑ for a higher jump, tap it again for a double jump, and use
+↓ to drop through a ledge.
 
 The dedicated `infoskjerm-central` room relays button inputs. The physical
 screen runs movement, ledge collisions and power-ups. Controllers cannot send
@@ -87,9 +87,11 @@ joined even without the multiplayer flag. The game never starts for a plain
 ## Roseball single screen
 
 While `SINGLE_SCREEN` is on (`apps/web/src/lib/single-screen.ts`), the public
-site is one screen: `/nb` and `/en` ask each visitor to pick a penguin or
-hedgehog, then everyone steers their animal in the shared `roseball` room,
-whatever their locale. Other localized pages redirect to their locale's home.
-The room uses the ordinary page protocol, so the Worker needs no change, but
-the `partymodus-spill-med-andre` PostHog flag must be on for visitors to see
-each other. Set `SINGLE_SCREEN` to `false` to bring the full site back.
+site is one screen: `/nb` and `/en` ask each visitor to pick a penguin,
+hedgehog, skunk or badger, then everyone steers their animal in the shared
+`roseball` room, whatever their locale. Other localized pages redirect to their
+locale's home. The room uses the ordinary page protocol. Adding an animal
+changes `mascots` in the protocol, so deploy the Worker with the website, or an
+older Worker drops the new animal's moves. The `partymodus-spill-med-andre`
+PostHog flag must be on for visitors to see each other. Set `SINGLE_SCREEN` to
+`false` to bring the full site back.

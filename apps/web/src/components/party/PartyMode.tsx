@@ -1215,6 +1215,149 @@ function Hedgehog() {
   )
 }
 
+function Skunk() {
+  return (
+    <svg aria-hidden className="size-full overflow-visible" viewBox="0 0 56 44">
+      <g className="party-legs" fill="#1f2433">
+        <rect
+          className="party-step-a"
+          height="9"
+          rx="2"
+          width="5"
+          x="15"
+          y="34"
+        />
+        <rect
+          className="party-step-b"
+          height="9"
+          rx="2"
+          width="5"
+          x="22"
+          y="34"
+        />
+        <rect
+          className="party-step-b"
+          height="9"
+          rx="2"
+          width="5"
+          x="33"
+          y="34"
+        />
+        <rect
+          className="party-step-a"
+          height="9"
+          rx="2"
+          width="5"
+          x="40"
+          y="34"
+        />
+      </g>
+      <g className="party-torso">
+        <g className="party-tail">
+          <path
+            d="M17 31 Q3 30 3 17 Q3 3 15 2 Q25 2 24 11 Q18 8 14 12 Q11 18 19 27 Z"
+            fill="#1f2433"
+            stroke="#0f121b"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M7 21 Q6 8 15 6 Q20 6 21 9 Q15 7 12 11 Q9 15 10 23 Z"
+            fill="#fdfaf3"
+          />
+        </g>
+        <ellipse cx="29" cy="30" fill="#1f2433" rx="16" ry="10" />
+        <path d="M15 25 Q28 17 41 22 Q28 22 16 28 Z" fill="#fdfaf3" />
+        <circle cx="40" cy="21" fill="#1f2433" r="3" />
+        <circle cx="40" cy="21" fill="#f9a8b8" r="1.3" />
+        <path
+          d="M37 26 Q40 20 46 21 Q52 23 54 30 Q52 34 46 34 Q38 34 37 26 Z"
+          fill="#1f2433"
+        />
+        <path d="M42 22 Q45 20.5 47 22.5 L46 27 Z" fill="#fdfaf3" />
+        <circle cx="48" cy="26" fill="#fdfaf3" r="2" />
+        <circle cx="48.6" cy="26.2" fill="#1f2433" r="1.1" />
+        <circle cx="53.5" cy="30" fill="#f9a8b8" r="1.8" />
+        <circle cx="47" cy="31" fill="#f9a8b8" opacity="0.6" r="1.6" />
+      </g>
+    </svg>
+  )
+}
+
+function Badger() {
+  return (
+    <svg aria-hidden className="size-full overflow-visible" viewBox="0 0 56 44">
+      <g className="party-legs" fill="#2a2b30">
+        <rect
+          className="party-step-a"
+          height="9"
+          rx="2"
+          width="5"
+          x="12"
+          y="34"
+        />
+        <rect
+          className="party-step-b"
+          height="9"
+          rx="2"
+          width="5"
+          x="19"
+          y="34"
+        />
+        <rect
+          className="party-step-b"
+          height="9"
+          rx="2"
+          width="5"
+          x="33"
+          y="34"
+        />
+        <rect
+          className="party-step-a"
+          height="9"
+          rx="2"
+          width="5"
+          x="40"
+          y="34"
+        />
+      </g>
+      <g className="party-torso">
+        <path d="M8 25 Q1 23 2 28 Q5 30 9 28 Z" fill="#6b6e74" />
+        <path
+          d="M6 34 Q3 24 12 19 Q24 14 36 17 Q43 19 45 25 L45 34 Q30 39 14 38 Q7 37 6 34 Z"
+          fill="#8a8d93"
+          stroke="#3d3f45"
+          strokeLinejoin="round"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M13 24 L16 21 M20 22 L23 19 M27 21 L30 18 M15 30 L18 27 M23 29 L26 26"
+          stroke="#6b6e74"
+          strokeLinecap="round"
+          strokeWidth="1.2"
+        />
+        <path d="M10 35 Q26 39 44 33 L44 35 Q30 39 14 38 Z" fill="#2a2b30" />
+        <path
+          d="M37 21 Q44 16 50 21 Q55 25 55.5 30 Q53 33.5 48 33.5 Q40 34 36.5 29 Z"
+          fill="#fdfaf3"
+          stroke="#3d3f45"
+          strokeLinejoin="round"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M39 21.5 Q46 21 53.5 28.5 Q52 29.5 50 28.6 Q45 25.6 38 26 Z"
+          fill="#1f2433"
+        />
+        <circle cx="40" cy="19.5" fill="#1f2433" r="2.6" />
+        <circle cx="39.6" cy="18.6" fill="#fdfaf3" r="1" />
+        <circle cx="47" cy="25.2" fill="#fdfaf3" r="1.5" />
+        <circle cx="47.5" cy="25.3" fill="#1f2433" r="0.8" />
+        <circle cx="54.6" cy="30" fill="#1f2433" r="1.7" />
+        <circle cx="48" cy="31" fill="#f9a8b8" opacity="0.7" r="1.6" />
+      </g>
+    </svg>
+  )
+}
+
 const CRITTERS: CritterSpec[] = [
   {
     name: "pingvin",
@@ -1233,6 +1376,24 @@ const CRITTERS: CritterSpec[] = [
     jumpSpeed: [400, 520],
     collar: 0.45,
     sprite: <Hedgehog />,
+  },
+  {
+    name: "stinkdyr",
+    width: 36,
+    height: 28,
+    walkSpeed: [16, 26],
+    jumpSpeed: [390, 500],
+    collar: 0.5,
+    sprite: <Skunk />,
+  },
+  {
+    name: "grevling",
+    width: 38,
+    height: 28,
+    walkSpeed: [12, 20],
+    jumpSpeed: [360, 460],
+    collar: 0.5,
+    sprite: <Badger />,
   },
 ]
 

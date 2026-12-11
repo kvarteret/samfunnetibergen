@@ -3,7 +3,7 @@
 // mascot they steer with the keyboard. Both ends parse what they receive, so
 // a malformed or hostile message is dropped instead of trusted.
 
-export const mascots = ["pingvin", "pinnsvin"] as const
+export const mascots = ["pingvin", "pinnsvin", "stinkdyr", "grevling"] as const
 export type Mascot = (typeof mascots)[number]
 
 // Games a controller can ask the infoscreen to run.
