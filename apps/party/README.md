@@ -83,3 +83,13 @@ controller that asked for it, whatever the screen's own URL, and the room is
 joined even without the multiplayer flag. The game never starts for a plain
 `?player=…` controller. Deploy the Worker with the website: an older Worker drops
 `game` and the game would never start.
+
+## Roseball single screen
+
+While `SINGLE_SCREEN` is on (`apps/web/src/lib/single-screen.ts`), the public
+site is one screen: `/nb` and `/en` ask each visitor to pick a penguin or
+hedgehog, then everyone steers their animal in the shared `roseball` room,
+whatever their locale. Other localized pages redirect to their locale's home.
+The room uses the ordinary page protocol, so the Worker needs no change, but
+the `partymodus-spill-med-andre` PostHog flag must be on for visitors to see
+each other. Set `SINGLE_SCREEN` to `false` to bring the full site back.
