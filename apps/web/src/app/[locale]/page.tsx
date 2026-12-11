@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { getTranslations } from "next-intl/server"
+import { RoseballScreen } from "@/components/roseball/RoseballScreen"
 import { SectionMark } from "@/components/section-mark"
 import { EventCard, type EventSummary } from "@/features/events"
 import {
@@ -30,6 +31,7 @@ import {
 import { buildPageMetadata } from "@/lib/page-metadata"
 import { fetchBarPreviews, fetchHomePageContent } from "@/lib/sanity/fetch"
 import { getOsloDateString } from "@/lib/sanity/fetch/shared"
+import { SINGLE_SCREEN } from "@/lib/single-screen"
 import { cn } from "@/lib/utils"
 import { HomeBarPreviews } from "./_components/HomeBarPreviews"
 import { HomeBookingBanner } from "./_components/HomeBookingBanner"
@@ -44,6 +46,19 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps<"/[locale]">) {
   const locale = await resolvePageLocale(params)
+  if (SINGLE_SCREEN) {
+    const t = await getTranslations({ locale, namespace: "Roseball" })
+    const title = t("metaTitle")
+    return {
+      ...buildPageMetadata({
+        locale,
+        canonicalPath: `/${locale}`,
+        title,
+        description: t("metaDescription"),
+      }),
+      title: { absolute: title },
+    }
+  }
   const homePage = await fetchHomePageContent(locale, { stega: false })
   const title =
     homePage?.title ?? "Samfunnet i Bergen – studentkultur på Kvarteret"
@@ -139,6 +154,7 @@ function toEventSummary(
 export default async function Home({ params }: PageProps<"/[locale]">) {
   const locale = (await resolvePageLocale(params)) as AppLocale
   activateRequestLocale(locale)
+  if (SINGLE_SCREEN) return <RoseballScreen />
   const today = getOsloDateString()
 
   const [{ events }, parentEvents, barPreviews, eventCardLabels, homeT] =

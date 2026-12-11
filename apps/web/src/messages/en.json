@@ -861,5 +861,13 @@
     "floorPlan": "Floor plan for floor {floor}",
     "openingHours": "Opening hours",
     "closed": "Closed"
+  },
+  "Roseball": {
+    "metaTitle": "Roseball – Samfunnet i Bergen",
+    "metaDescription": "Roseball at Det Akademiske Kvarter. Pick an animal and play with everyone who is here right now.",
+    "penguin": "Penguin",
+    "hedgehog": "Hedgehog",
+    "pickAs": "Join as {animal}",
+    "title": "Roseball"
   }
 }

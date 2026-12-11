@@ -858,5 +858,13 @@
     "floorPlan": "Plantegning for {floor}. etasje",
     "openingHours": "Åpningstider",
     "closed": "Stengt"
+  },
+  "Roseball": {
+    "metaTitle": "Roseball – Samfunnet i Bergen",
+    "metaDescription": "Roseball på Det Akademiske Kvarter. Velg et dyr og lek med alle som er her nå.",
+    "penguin": "Pingvin",
+    "hedgehog": "Pinnsvin",
+    "pickAs": "Bli med som {animal}",
+    "title": "Roseball"
   }
 }

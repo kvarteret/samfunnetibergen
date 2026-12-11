@@ -17,6 +17,7 @@ import {
   fetchUsefulInfoNavigation,
 } from "@/lib/sanity/fetch"
 import { getVergeordningHref } from "@/lib/sanity/useful-info-navigation"
+import { SINGLE_SCREEN } from "@/lib/single-screen"
 
 export const generateMetadata = rootMetadata
 
@@ -30,6 +31,20 @@ export default async function LocaleLayout({
 }: LayoutProps<"/[locale]">) {
   const locale = await resolvePageLocale(params)
   activateRequestLocale(locale)
+
+  // Roseball: one screen, no navbar or footer. The page brings its own
+  // playground.
+  if (SINGLE_SCREEN) {
+    const messages = await getMessages()
+    return (
+      <RootDocument lang={locale}>
+        <NextIntlClientProvider messages={messages}>
+          <Providers>{children}</Providers>
+        </NextIntlClientProvider>
+      </RootDocument>
+    )
+  }
+
   const [messages, footer, houseHours, siteLogo, usefulInfoNavigation] =
     await Promise.all([
       getMessages(),
