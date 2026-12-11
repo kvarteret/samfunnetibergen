@@ -13,7 +13,7 @@ import { PartyCritters, specFor } from "../party/PartyMode"
 import { usePlayground } from "../party/playground"
 
 // Roseball: the whole site as one screen, with no text but its name. Every
-// visitor first picks a pingvin, pinnsvin or stinkdyr, then steers it around the
+// visitor first picks a pingvin, pinnsvin, stinkdyr or grevling, then steers it around the
 // screen together with everyone else who is here, through the same lekeplass
 // server partymodus uses ("Spill med andre").
 export function RoseballScreen() {
@@ -28,6 +28,7 @@ function useAnimalName() {
     pingvin: t("penguin"),
     pinnsvin: t("hedgehog"),
     stinkdyr: t("skunk"),
+    grevling: t("badger"),
   }
   return (mascot: PartyMascot) => names[mascot]
 }
@@ -40,14 +41,14 @@ function AnimalPicker({ onPick }: { onPick: (mascot: PartyMascot) => void }) {
       <h1 className="text-[clamp(3rem,12vw,8rem)] leading-none">
         {t("title")}
       </h1>
-      <div className="flex flex-wrap items-stretch justify-center gap-3 sm:gap-6">
+      <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-stretch sm:justify-center sm:gap-6">
         {partyMascots.map(candidate => {
           const spec = specFor(candidate)
           const name = animalName(candidate)
           return (
             <button
               aria-label={t("pickAs", { animal: name })}
-              className="group flex w-[6.5rem] flex-col items-center rounded-2xl border-2 border-foreground/15 bg-background/80 p-2 sm:w-48 sm:p-6 transition hover:-translate-y-1 hover:border-primary focus-visible:border-primary focus-visible:outline-none sm:w-52"
+              className="group flex w-32 flex-col items-center rounded-2xl border-2 border-foreground/15 bg-background/80 p-3 sm:w-48 sm:p-6 transition hover:-translate-y-1 hover:border-primary focus-visible:border-primary focus-visible:outline-none sm:w-52"
               key={candidate}
               onClick={() => onPick(candidate)}
               type="button"

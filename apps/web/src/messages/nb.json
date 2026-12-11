@@ -658,6 +658,7 @@
     "partyPenguin": "Pingvin",
     "partyHedgehog": "Pinnsvin",
     "partySkunk": "Stinkdyr",
+    "partyBadger": "Grevling",
     "partyControlHint": "WASD eller ← ↑ → ↓",
     "partyMultiplayer": "Spill med andre",
     "partyMultiplayerJoin": "Velg et dyr å styre for å bli med selv.",
@@ -866,6 +867,7 @@
     "penguin": "Pingvin",
     "hedgehog": "Pinnsvin",
     "skunk": "Stinkdyr",
+    "badger": "Grevling",
     "pickAs": "Bli med som {animal}",
     "title": "Roseball"
   }

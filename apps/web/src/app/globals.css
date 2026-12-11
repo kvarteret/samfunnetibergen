@@ -857,6 +857,11 @@
   --party-step: 0.6s;
 }
 
+/* The badger trundles along with a slower, heavier step. */
+.party-critter[data-critter="grevling"] {
+  --party-step: 0.8s;
+}
+
 /* The skunk's tail sways, and flicks up fast mid-air. */
 .party-critter[data-critter="stinkdyr"] .party-tail {
   animation: party-wag 1.6s ease-in-out infinite alternate;

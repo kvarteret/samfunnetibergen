@@ -175,6 +175,7 @@ function PartyModeChoice({ className }: { className?: string }) {
     { value: "pingvin", label: t("partyPenguin") },
     { value: "pinnsvin", label: t("partyHedgehog") },
     { value: "stinkdyr", label: t("partySkunk") },
+    { value: "grevling", label: t("partyBadger") },
   ]
 
   return (

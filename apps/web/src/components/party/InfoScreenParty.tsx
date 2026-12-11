@@ -23,6 +23,7 @@ const MASCOT_NAMES: Record<PartyMascot, string> = {
   pingvin: "Pingvin",
   pinnsvin: "Pinnsvin",
   stinkdyr: "Stinkdyr",
+  grevling: "Grevling",
 }
 
 // The mascots come out for the first two minutes of every quarter hour, and

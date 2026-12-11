@@ -699,6 +699,7 @@
     "partyPenguin": "Penguin",
     "partyHedgehog": "Hedgehog",
     "partySkunk": "Skunk",
+    "partyBadger": "Badger",
     "partyControlHint": "WASD or ← ↑ → ↓",
     "partyMultiplayer": "Play with others",
     "partyMultiplayerJoin": "Pick an animal to control to join in yourself.",
@@ -869,6 +870,7 @@
     "penguin": "Penguin",
     "hedgehog": "Hedgehog",
     "skunk": "Skunk",
+    "badger": "Badger",
     "pickAs": "Join as {animal}",
     "title": "Roseball"
   }
