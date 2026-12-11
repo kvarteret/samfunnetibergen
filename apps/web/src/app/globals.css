@@ -853,6 +853,21 @@
   --party-step: 0.5s;
 }
 
+.party-critter[data-critter="stinkdyr"] {
+  --party-step: 0.6s;
+}
+
+/* The skunk's tail sways, and flicks up fast mid-air. */
+.party-critter[data-critter="stinkdyr"] .party-tail {
+  animation: party-wag 1.6s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: 90% 95%;
+}
+
+.party-critter[data-critter="stinkdyr"][data-pose="air"] .party-tail {
+  animation-duration: 0.2s;
+}
+
 .party-critter[data-pose="idle"] .party-torso {
   animation: party-breathe 3s ease-in-out infinite;
   transform-box: fill-box;
@@ -921,6 +936,15 @@
   }
   to {
     rotate: 35deg;
+  }
+}
+
+@keyframes party-wag {
+  from {
+    rotate: -6deg;
+  }
+  to {
+    rotate: 8deg;
   }
 }
 

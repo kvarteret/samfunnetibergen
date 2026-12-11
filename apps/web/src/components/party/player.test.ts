@@ -13,10 +13,15 @@ describe("named player links", () => {
       name: "Åse",
       mascot: "pingvin",
     })
-    vi.spyOn(Math, "random").mockReturnValue(0.99)
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
     expect(playerFromSearch("?player=%C3%85se")).toEqual({
       name: "Åse",
       mascot: "pinnsvin",
+    })
+    vi.spyOn(Math, "random").mockReturnValue(0.99)
+    expect(playerFromSearch("?player=%C3%85se")).toEqual({
+      name: "Åse",
+      mascot: "stinkdyr",
     })
     expect(playerFromSearch(`?player=${"a".repeat(100)}`)?.name).toHaveLength(
       32,

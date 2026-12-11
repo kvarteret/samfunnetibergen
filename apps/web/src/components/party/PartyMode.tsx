@@ -1215,6 +1215,74 @@ function Hedgehog() {
   )
 }
 
+function Skunk() {
+  return (
+    <svg aria-hidden className="size-full overflow-visible" viewBox="0 0 56 44">
+      <g className="party-legs" fill="#1f2433">
+        <rect
+          className="party-step-a"
+          height="9"
+          rx="2"
+          width="5"
+          x="15"
+          y="34"
+        />
+        <rect
+          className="party-step-b"
+          height="9"
+          rx="2"
+          width="5"
+          x="22"
+          y="34"
+        />
+        <rect
+          className="party-step-b"
+          height="9"
+          rx="2"
+          width="5"
+          x="33"
+          y="34"
+        />
+        <rect
+          className="party-step-a"
+          height="9"
+          rx="2"
+          width="5"
+          x="40"
+          y="34"
+        />
+      </g>
+      <g className="party-torso">
+        <g className="party-tail">
+          <path
+            d="M17 31 Q3 30 3 17 Q3 3 15 2 Q25 2 24 11 Q18 8 14 12 Q11 18 19 27 Z"
+            fill="#1f2433"
+            stroke="#0f121b"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M7 21 Q6 8 15 6 Q20 6 21 9 Q15 7 12 11 Q9 15 10 23 Z"
+            fill="#fdfaf3"
+          />
+        </g>
+        <ellipse cx="29" cy="30" fill="#1f2433" rx="16" ry="10" />
+        <path d="M15 25 Q28 17 41 22 Q28 22 16 28 Z" fill="#fdfaf3" />
+        <circle cx="40" cy="21" fill="#1f2433" r="3" />
+        <circle cx="40" cy="21" fill="#f9a8b8" r="1.3" />
+        <path
+          d="M37 26 Q40 20 46 21 Q52 23 54 30 Q52 34 46 34 Q38 34 37 26 Z"
+          fill="#1f2433"
+        />
+        <path d="M42 22 Q45 20.5 47 22.5 L46 27 Z" fill="#fdfaf3" />
+        <circle cx="48" cy="26" fill="#fdfaf3" r="2" />
+        <circle cx="48.6" cy="26.2" fill="#1f2433" r="1.1" />
+        <circle cx="53.5" cy="30" fill="#f9a8b8" r="1.8" />
+        <circle cx="47" cy="31" fill="#f9a8b8" opacity="0.6" r="1.6" />
+      </g>
+    </svg>
+  )
+}
+
 const CRITTERS: CritterSpec[] = [
   {
     name: "pingvin",
@@ -1233,6 +1301,15 @@ const CRITTERS: CritterSpec[] = [
     jumpSpeed: [400, 520],
     collar: 0.45,
     sprite: <Hedgehog />,
+  },
+  {
+    name: "stinkdyr",
+    width: 36,
+    height: 28,
+    walkSpeed: [16, 26],
+    jumpSpeed: [390, 500],
+    collar: 0.5,
+    sprite: <Skunk />,
   },
 ]
 

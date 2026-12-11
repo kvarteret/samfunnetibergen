@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 
-import type { PartySettings } from "@/lib/party-mode"
+import type { PartyMascot, PartySettings } from "@/lib/party-mode"
 import { CameraControls } from "./CameraControls"
 import { createPartyInput, type PartyAction, type ReceivedInput } from "./input"
 import { PartyAnimal, PartyCritters } from "./PartyMode"
@@ -17,6 +17,12 @@ const SCREEN_PARTY: PartySettings = {
   leash: false,
   control: null,
   multiplayer: false,
+}
+
+const MASCOT_NAMES: Record<PartyMascot, string> = {
+  pingvin: "Pingvin",
+  pinnsvin: "Pinnsvin",
+  stinkdyr: "Stinkdyr",
 }
 
 // The mascots come out for the first two minutes of every quarter hour, and
@@ -256,9 +262,7 @@ function InfoScreenController({
   return (
     <div className="party-screen-controller">
       <PartyAnimal mascot={player.mascot} />
-      <p className="font-heading text-3xl">
-        {player.mascot === "pingvin" ? "Pingvin" : "Pinnsvin"}
-      </p>
+      <p className="font-heading text-3xl">{MASCOT_NAMES[player.mascot]}</p>
       <p role="status">
         {status === "ready"
           ? "Du styrer dyret på infoskjermen."

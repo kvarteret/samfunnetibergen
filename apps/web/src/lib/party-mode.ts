@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react"
 export const PARTY_MODE_STORAGE_KEY = "samfunnet-partymodus"
 const PARTY_MODE_EVENT = "party-mode-change"
 
-export const partyMascots = ["pingvin", "pinnsvin"] as const
+export const partyMascots = ["pingvin", "pinnsvin", "stinkdyr"] as const
 export type PartyMascot = (typeof partyMascots)[number]
 
 export interface PartySettings {

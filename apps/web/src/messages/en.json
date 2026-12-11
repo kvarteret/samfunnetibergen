@@ -698,6 +698,7 @@
     "partyControlOff": "Off",
     "partyPenguin": "Penguin",
     "partyHedgehog": "Hedgehog",
+    "partySkunk": "Skunk",
     "partyControlHint": "WASD or ← ↑ → ↓",
     "partyMultiplayer": "Play with others",
     "partyMultiplayerJoin": "Pick an animal to control to join in yourself.",
@@ -867,6 +868,7 @@
     "metaDescription": "Roseball at Det Akademiske Kvarter. Pick an animal and play with everyone who is here right now.",
     "penguin": "Penguin",
     "hedgehog": "Hedgehog",
+    "skunk": "Skunk",
     "pickAs": "Join as {animal}",
     "title": "Roseball"
   }

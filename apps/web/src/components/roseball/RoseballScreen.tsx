@@ -1,7 +1,7 @@
 "use client"
 
 import { useTranslations } from "next-intl"
-import { useMemo, useState } from "react"
+import { type CSSProperties, useMemo, useState } from "react"
 
 import {
   type PartyMascot,
@@ -13,7 +13,7 @@ import { PartyCritters, specFor } from "../party/PartyMode"
 import { usePlayground } from "../party/playground"
 
 // Roseball: the whole site as one screen, with no text but its name. Every
-// visitor first picks a pingvin or pinnsvin, then steers it around the
+// visitor first picks a pingvin, pinnsvin or stinkdyr, then steers it around the
 // screen together with everyone else who is here, through the same lekeplass
 // server partymodus uses ("Spill med andre").
 export function RoseballScreen() {
@@ -24,8 +24,12 @@ export function RoseballScreen() {
 
 function useAnimalName() {
   const t = useTranslations("Roseball")
-  return (mascot: PartyMascot) =>
-    mascot === "pingvin" ? t("penguin") : t("hedgehog")
+  const names: Record<PartyMascot, string> = {
+    pingvin: t("penguin"),
+    pinnsvin: t("hedgehog"),
+    stinkdyr: t("skunk"),
+  }
+  return (mascot: PartyMascot) => names[mascot]
 }
 
 function AnimalPicker({ onPick }: { onPick: (mascot: PartyMascot) => void }) {
@@ -36,25 +40,27 @@ function AnimalPicker({ onPick }: { onPick: (mascot: PartyMascot) => void }) {
       <h1 className="text-[clamp(3rem,12vw,8rem)] leading-none">
         {t("title")}
       </h1>
-      <div className="flex flex-wrap items-stretch justify-center gap-6">
+      <div className="flex flex-wrap items-stretch justify-center gap-3 sm:gap-6">
         {partyMascots.map(candidate => {
           const spec = specFor(candidate)
           const name = animalName(candidate)
           return (
             <button
               aria-label={t("pickAs", { animal: name })}
-              className="group flex w-44 flex-col items-center rounded-2xl border-2 border-foreground/15 bg-background/80 p-6 transition hover:-translate-y-1 hover:border-primary focus-visible:border-primary focus-visible:outline-none sm:w-52"
+              className="group flex w-[6.5rem] flex-col items-center rounded-2xl border-2 border-foreground/15 bg-background/80 p-2 sm:w-48 sm:p-6 transition hover:-translate-y-1 hover:border-primary focus-visible:border-primary focus-visible:outline-none sm:w-52"
               key={candidate}
               onClick={() => onPick(candidate)}
               type="button"
             >
               <span
                 aria-hidden
-                className="flex h-32 items-end justify-center transition group-hover:scale-110"
+                className="flex h-24 items-end justify-center transition group-hover:scale-110 sm:h-32"
               >
                 <span
-                  className="block"
-                  style={{ width: spec.width * 3.2, height: spec.height * 3.2 }}
+                  className="block h-[calc(var(--h)*2.2px)] w-[calc(var(--w)*2.2px)] sm:h-[calc(var(--h)*3.2px)] sm:w-[calc(var(--w)*3.2px)]"
+                  style={
+                    { "--w": spec.width, "--h": spec.height } as CSSProperties
+                  }
                 >
                   {spec.sprite}
                 </span>
