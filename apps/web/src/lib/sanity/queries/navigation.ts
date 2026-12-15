@@ -15,6 +15,9 @@ export const footerQuery = defineQuery(`{
     "houseClosedDates": coalesce(*[_type == "siteMetadata" && _id == "siteMetadata"][0].houseClosedDates[] {
         _key,
         "date": coalesce(date, ""),
+        endDate,
+        startTime,
+        endTime,
         note
     }, []),
     "vacationMode": {

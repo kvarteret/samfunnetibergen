@@ -261,7 +261,6 @@ export function DateTimePicker({
     () => new Date(todayDate.getFullYear(), todayDate.getMonth(), 1),
   )
 
-  const closedDateSet = new Set(closedDates.map(d => d.date))
   const hasHours =
     hasOpeningHoursRows(openingHours) || hasOpeningHoursRows(roomOpeningHours)
 
@@ -349,8 +348,7 @@ export function DateTimePicker({
 
   const isClosed = (d: Date): boolean => {
     const ds = toDateString(d)
-    if (closedDateSet.has(ds) || isHouseClosed(ds, [], vacationMode))
-      return true
+    if (isHouseClosed(ds, closedDates, vacationMode)) return true
     return (
       hasHours &&
       slotMarks(ds, openingHours, roomOpeningHours, closedDates, vacationMode)

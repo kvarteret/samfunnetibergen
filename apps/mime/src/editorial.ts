@@ -505,25 +505,79 @@ export function detachEvents(events: Loaded[], parents: Loaded[]): PlanDraft {
   }
 }
 
+type ClosedPeriod = {
+  date: string
+  endDate?: string
+  startTime?: string
+  endTime?: string
+  note?: string
+}
+
 type SiteMetadata = {
   _id: string
-  houseClosedDates?: { _key: string; date: string; note?: string }[]
+  houseClosedDates?: (ClosedPeriod & { _key: string })[]
   hasDraft?: boolean
 }
 
-/** Whole days the house is closed (shown on the website), and vacation mode. */
+/** Drops empty fields, and an end date that is the same as the start date. */
+const cleanPeriod = ({
+  date,
+  endDate,
+  startTime,
+  endTime,
+  note,
+}: ClosedPeriod): ClosedPeriod => ({
+  date,
+  ...(endDate && endDate !== date ? { endDate } : {}),
+  ...(startTime ? { startTime } : {}),
+  ...(endTime ? { endTime } : {}),
+  ...(note ? { note } : {}),
+})
+
+const samePeriod = (a: ClosedPeriod, b: ClosedPeriod) => {
+  const [x, y] = [cleanPeriod(a), cleanPeriod(b)]
+  return (
+    x.date === y.date &&
+    x.endDate === y.endDate &&
+    x.startTime === y.startTime &&
+    x.endTime === y.endTime
+  )
+}
+
+const describePeriod = (item: ClosedPeriod) =>
+  [
+    item.date,
+    item.startTime && `fra ${item.startTime}`,
+    item.endDate && `til og med ${item.endDate}`,
+    item.endTime && `til ${item.endTime}`,
+  ]
+    .filter(Boolean)
+    .join(" ")
+
+/** Days or periods the house is closed (shown on the website), and vacation mode. */
 export function houseHoursPlan(
   site: SiteMetadata,
   change: {
-    close?: { date: string; note?: string }[]
+    close?: ClosedPeriod[]
     reopen?: string[]
     vacation?: { enabled: boolean; from?: string; to?: string }
   },
 ): PlanDraft {
   const existing = site.houseClosedDates ?? []
-  const close = (change.close ?? []).filter(
-    item => !existing.some(day => day.date === item.date),
-  )
+  const close = (change.close ?? [])
+    .map(cleanPeriod)
+    .filter(item => !existing.some(day => samePeriod(day, item)))
+  for (const item of close) {
+    if (item.endDate && item.endDate < item.date)
+      throw new Error(`${describePeriod(item)}: til-datoen er før fra-datoen.`)
+    if (
+      !item.endDate &&
+      item.startTime &&
+      item.endTime &&
+      item.endTime <= item.startTime
+    )
+      throw new Error(`${describePeriod(item)}: åpner igjen før huset stenger.`)
+  }
   const reopen = existing.filter(day => change.reopen?.includes(day.date))
   const patches: Record<string, unknown>[] = []
   if (close.length)
@@ -535,8 +589,7 @@ export function houseHoursPlan(
           items: close.map(item => ({
             _key: newKey(),
             _type: "houseClosedDate",
-            date: item.date,
-            ...(item.note ? { note: item.note } : {}),
+            ...item,
           })),
         },
       },
@@ -561,7 +614,7 @@ export function houseHoursPlan(
     )
   const parts = [
     close.length
-      ? `stengt ${close.map(item => item.date + (item.note ? ` (${item.note})` : "")).join(", ")}`
+      ? `stengt ${close.map(item => describePeriod(item) + (item.note ? ` (${item.note})` : "")).join(", ")}`
       : "",
     reopen.length
       ? `åpent igjen ${reopen.map(day => day.date).join(", ")}`
@@ -573,7 +626,7 @@ export function houseHoursPlan(
       : "",
   ].filter(Boolean)
   return {
-    summary: `Åpningstider: ${parts.join("; ")}. Vises på nettsiden, og karaoke kan ikke bookes på stengte dager.`,
+    summary: `Åpningstider: ${parts.join("; ")}. Vises på nettsiden, og rom og karaoke kan ikke bookes mens huset er stengt.`,
     ops: [
       ...patchOp(
         { [site._id]: { patches } },
@@ -592,6 +645,7 @@ export function houseHoursPlan(
 const SITE_QUERY = `*[_id == "siteMetadata"][0]{_id, houseClosedDates, "hasDraft": defined(*[_id == "drafts.siteMetadata"][0]._id)}`
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
+const TIME = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:mm")
 
 /** The editorial plan tools. `save` stores a plan and returns its id. */
 export function editorialTools(options: {
@@ -776,16 +830,34 @@ export function editorialTools(options: {
     }),
     plan_house_hours: tool({
       description:
-        'Lag en plan for åpningstidene på nettsiden: hele dager huset er stengt (f.eks. "vi er stengt i morgen"), åpne en stengt dag igjen, eller slå feriemodus av/på. Bruk kalenderen for datoer.',
+        'Lag en plan for åpningstidene på nettsiden: dager eller perioder huset er stengt (f.eks. "vi er stengt i morgen", "stengt fra kl. 16 på fredag", "stengt 23.–27. desember"), åpne en stengt periode igjen, eller slå feriemodus av/på. Bruk kalenderen for datoer.',
       inputSchema: z.object({
         close: z
-          .array(z.object({ date: DATE, note: z.string().max(80).optional() }))
+          .array(
+            z.object({
+              date: DATE.describe("Første stengte dag."),
+              endDate: DATE.optional().describe(
+                "Siste stengte dag (til og med). Utelat for én dag.",
+              ),
+              startTime: TIME.optional().describe(
+                "Første dag er stengt fra dette klokkeslettet, også etter midnatt. Utelat for hele dagen.",
+              ),
+              endTime: TIME.optional().describe(
+                "Siste dag åpner igjen på dette klokkeslettet. Utelat for resten av dagen.",
+              ),
+              note: z.string().max(80).optional(),
+            }),
+          )
           .optional()
-          .describe("Dager huset er stengt, med en kort merknad som vises."),
+          .describe(
+            "Dager eller perioder huset er stengt, med en kort merknad som vises.",
+          ),
         reopen: z
           .array(DATE)
           .optional()
-          .describe("Stengte dager som skal fjernes."),
+          .describe(
+            "Stengte dager eller perioder som skal fjernes, angitt med første stengte dag.",
+          ),
         vacation: z
           .object({
             enabled: z.boolean(),

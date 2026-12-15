@@ -244,6 +244,34 @@ describe("house hours", () => {
   test("nothing to do is an error", () => {
     expect(() => houseHoursPlan(site, { reopen: ["2026-01-01"] })).toThrow()
   })
+
+  test("adds a closed period with a start time and an end date", () => {
+    const plan = houseHoursPlan(site, {
+      close: [
+        { date: "2026-12-23", startTime: "16:00", endDate: "2026-12-27" },
+      ],
+    })
+    const input = JSON.stringify(plan.ops[0].input)
+    expect(input).toContain('"startTime":"16:00"')
+    expect(input).toContain('"endDate":"2026-12-27"')
+    expect(input).not.toContain("endTime")
+    expect(plan.summary).toContain("2026-12-23 fra 16:00 til og med 2026-12-27")
+  })
+
+  test("a partial closure on a closed day is a new entry", () => {
+    const plan = houseHoursPlan(site, {
+      close: [{ date: "2026-12-24", startTime: "16:00" }],
+    })
+    expect(JSON.stringify(plan.ops[0].input)).toContain("insert")
+  })
+
+  test("an end time before the start time on one day is an error", () => {
+    expect(() =>
+      houseHoursPlan(site, {
+        close: [{ date: "2026-11-06", startTime: "16:00", endTime: "12:00" }],
+      }),
+    ).toThrow()
+  })
 })
 
 test("slugify handles Norwegian letters", () => {
