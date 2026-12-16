@@ -107,6 +107,9 @@ export const poolMemberSchema = z.object({
   // Place kinds they take training shifts for: skiftleder (training
   // skiftledere), skjenker or kokk (training new members).
   trains: z.array(placeKindSchema).default([]),
+  // Place kinds they are approved for in a group above the bar, such as
+  // Skjenkegruppen. Older versions of Personal don't send it.
+  approved_above: z.array(placeKindSchema).default([]),
   // Finished shifts since training started, per place kind in training.
   training: z
     .array(

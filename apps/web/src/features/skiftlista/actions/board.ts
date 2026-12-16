@@ -1,9 +1,8 @@
 "use server"
 
 import { cookies } from "next/headers"
-import { z } from "zod"
 
-import { type ActionResult, poolMemberSchema } from "../domain/types"
+import type { ActionResult } from "../domain/types"
 import { callShifts, type PersonalResult } from "../server/personal"
 
 /**
@@ -253,41 +252,15 @@ export async function setQualification(input: {
   volunteerId: number
   placeKind: "skiftleder" | "skjenker" | "kokk"
   status: "in_training" | "approved"
-  // The week on screen when the person is approved now, else null.
-  approvedInWeek: string | null
 }): Promise<ActionResult> {
   if (!positive(input.groupId) || !positive(input.volunteerId)) return invalid()
-  const path = `/groups/${input.groupId}/volunteers/${input.volunteerId}/qualifications/${input.placeKind}`
-  const saved = result(
-    await callShifts(path, null, {
-      method: "PUT",
-      body: { status: input.status },
-    }),
+  return result(
+    await callShifts(
+      `/groups/${input.groupId}/volunteers/${input.volunteerId}/qualifications/${input.placeKind}`,
+      null,
+      { method: "PUT", body: { status: input.status } },
+    ),
   )
-  if (
-    !saved.ok ||
-    input.status === "approved" ||
-    !input.approvedInWeek ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(input.approvedInWeek)
-  ) {
-    return saved
-  }
-  // Still approved: the approval is on a group above, and training here changes
-  // nothing. Take it away again and say where the approval is.
-  const pool = await callShifts(
-    `/groups/${input.groupId}/weeks/${input.approvedInWeek}/pool`,
-    z.array(poolMemberSchema),
-  )
-  const member = pool.ok
-    ? pool.data.find(m => m.volunteer_id === input.volunteerId)
-    : undefined
-  if (member?.qualifications[input.placeKind] !== "approved") {
-    return saved
-  }
-  const undone = result(await callShifts(path, null, { method: "DELETE" }))
-  return undone.ok
-    ? { ok: false, code: "not_found", data: { kind: "Qualification" } }
-    : undone
 }
 
 /** Stops training or takes an approval away, on the group. */

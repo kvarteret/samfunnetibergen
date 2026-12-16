@@ -1017,7 +1017,7 @@
       "no_approved_volunteer_on_shift": "Only people in training",
       "multiple_shifts_in_week": "Several shifts this week",
       "multiple_shifts_on_day": "Several shifts the same day",
-      "shift_uncovered": "{reason, select, nobody {Nobody on the shift} alone {Alone on the shift {from}–{to}} other {No shift leader}}",
+      "shift_uncovered": "{reason, select, nobody {Nobody on the shift} alone {Alone on the shift} other {No shift leader}}",
       "wished_cannot": "{week_off, select, true {Off this week} other {Answered can't}}",
       "no_longer_allowed": "No longer allowed",
       "birth_date_missing": "Birth date missing",

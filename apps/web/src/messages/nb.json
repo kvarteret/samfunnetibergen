@@ -1014,7 +1014,7 @@
       "no_approved_volunteer_on_shift": "Bare folk i opplæring",
       "multiple_shifts_in_week": "Flere skift denne uka",
       "multiple_shifts_on_day": "Flere skift samme dag",
-      "shift_uncovered": "{reason, select, nobody {Ingen på skiftet} alone {Alene på skiftet {from}–{to}} other {Ingen skiftleder}}",
+      "shift_uncovered": "{reason, select, nobody {Ingen på skiftet} alone {Alene på skiftet} other {Ingen skiftleder}}",
       "wished_cannot": "{week_off, select, true {Har fri denne uka} other {Svarte kan ikke}}",
       "no_longer_allowed": "Ikke lenger tillatt",
       "birth_date_missing": "Fødselsdato mangler",

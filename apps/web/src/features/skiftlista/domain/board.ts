@@ -271,6 +271,35 @@ export function mergeCourseWarnings(warnings: ShiftWarning[]): ShiftWarning[] {
   return result
 }
 
+/**
+ * When a shift is uncovered, as clock times. Someone alone always gets the
+ * times; nobody, or no skiftleder, only when it is for part of the shift. Null
+ * when the warning says enough without.
+ */
+export function uncoveredTimes(
+  warning: ShiftWarning,
+  shift: Pick<BoardShift, "starts_at" | "ends_at">,
+): { from: string; to: string } | null {
+  const from = String(warning.data.starts_at)
+  const to = String(warning.data.ends_at)
+  const whole =
+    Date.parse(from) <= Date.parse(shift.starts_at) &&
+    Date.parse(to) >= Date.parse(shift.ends_at)
+  if (whole && warning.data.reason !== "alone") return null
+  return { from: osloTime(from), to: osloTime(to) }
+}
+
+/**
+ * Whether starting training on the bar would change nothing, because the
+ * approval is on a group above it.
+ */
+export function trainingHasNoEffect(
+  member: PoolMember,
+  kind: BoardPlace["place_kind"],
+): boolean {
+  return member.approved_above.includes(kind)
+}
+
 /** What a counter at the top of the board counts, so a click can point it out. */
 export type BoardFocus = "problems" | "warnings" | "free"
 

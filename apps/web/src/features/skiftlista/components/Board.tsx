@@ -64,7 +64,9 @@ import {
   shiftHas,
   summarize,
   timeOnShift,
+  trainingHasNoEffect,
   trainingRoles,
+  uncoveredTimes,
   WEEK_NOTE_MAX_LENGTH,
   warningCounts,
 } from "../domain/board"
@@ -286,13 +288,13 @@ export function Board({
     timeZone: "UTC",
   })
 
-  function warningText(warning: ShiftWarning): string {
+  function warningText(warning: ShiftWarning, shift: BoardShift): string {
     if (warning.code === "shift_uncovered") {
-      return t("warnings.shift_uncovered", {
+      const text = t("warnings.shift_uncovered", {
         reason: String(warning.data.reason),
-        from: osloTime(String(warning.data.starts_at)),
-        to: osloTime(String(warning.data.ends_at)),
       })
+      const times = uncoveredTimes(warning, shift)
+      return times ? `${text} ${times.from}–${times.to}` : text
     }
     const cause = codeBodySchema.safeParse(warning.data.refusal)
     if (warning.code === "no_longer_allowed" && cause.success) {
@@ -987,7 +989,18 @@ export function Board({
               true,
             )
           }
-          onChange={(kind, status) =>
+          onChange={(kind, status) => {
+            if (
+              status === "in_training" &&
+              trainingHasNoEffect(qualifyingMember, kind)
+            ) {
+              // Saved nothing: the bar may have an approval of its own to keep.
+              setFailure({
+                code: "not_found",
+                data: { kind: "Qualification" },
+              })
+              return
+            }
             run(
               () =>
                 status === "none"
@@ -1001,15 +1014,11 @@ export function Board({
                       volunteerId: qualifyingMember.volunteer_id,
                       placeKind: kind,
                       status,
-                      approvedInWeek:
-                        qualifyingMember.qualifications[kind] === "approved"
-                          ? week.week_start
-                          : null,
                     }),
               undefined,
               true,
             )
-          }
+          }}
         />
       )}
       {pending && (
@@ -1325,7 +1334,7 @@ export function Board({
                                           : "neutral"
                                       }
                                     >
-                                      {warningText(w)}
+                                      {warningText(w, shift)}
                                     </Tag>
                                   ))}
                                 </div>
@@ -1465,7 +1474,7 @@ export function Board({
                                 : "neutral"
                             }
                           >
-                            {warningText(w)}
+                            {warningText(w, shift)}
                           </Tag>
                         ))}
                         <span className="text-xs text-foreground-muted">

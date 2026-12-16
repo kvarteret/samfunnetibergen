@@ -23,7 +23,9 @@ import {
   skjenkerPlaces,
   summarize,
   timeOnShift,
+  trainingHasNoEffect,
   trainingRoles,
+  uncoveredTimes,
   weekStart,
 } from "./board"
 import type { BoardShift, BoardWeek, PoolMember } from "./types"
@@ -107,6 +109,7 @@ function member(name: string, patch: Partial<PoolMember> = {}): PoolMember {
     week_note: null,
     trial: null,
     trains: [],
+    approved_above: [],
     training: [],
     missing_courses: [],
     ...patch,
@@ -820,5 +823,45 @@ describe("the bar's own people and people from other bars", () => {
     expect(daysElsewhere(other, [])).toEqual(["2026-12-17", "2026-12-18"])
     expect(daysElsewhere(other, [here])).toEqual(["2026-12-18"])
     expect(daysElsewhere(other, [sick])).toEqual(["2026-12-17", "2026-12-18"])
+  })
+})
+
+describe("uncoveredTimes", () => {
+  const evening = {
+    starts_at: "2027-01-15T19:00:00+00:00",
+    ends_at: "2027-01-16T02:00:00+00:00",
+  }
+  const uncovered = (reason: string, starts_at: string, ends_at: string) =>
+    uncoveredTimes(
+      {
+        code: "shift_uncovered",
+        severity: "problem",
+        data: { reason, starts_at, ends_at },
+      },
+      evening,
+    )
+
+  it.each(["nobody", "no_skiftleder"])("says when for part of it: %s", r => {
+    expect(
+      uncovered(r, "2027-01-15T19:00:00Z", "2027-01-15T20:30:00Z"),
+    ).toEqual({ from: "20:00", to: "21:30" })
+    expect(uncovered(r, evening.starts_at, "2027-01-16T02:00:00Z")).toBeNull()
+  })
+
+  it("always says when someone is alone", () => {
+    expect(uncovered("alone", evening.starts_at, evening.ends_at)).toEqual({
+      from: "20:00",
+      to: "03:00",
+    })
+  })
+})
+
+describe("trainingHasNoEffect", () => {
+  it("is for someone approved in a group above, whatever the bar has", () => {
+    const both = member("Kari", { approved_above: ["skjenker"] })
+    expect(trainingHasNoEffect(both, "skjenker")).toBe(true)
+    expect(trainingHasNoEffect(both, "skiftleder")).toBe(false)
+    // Approved on the bar only: training there counts.
+    expect(trainingHasNoEffect(member("Ola"), "skjenker")).toBe(false)
   })
 })

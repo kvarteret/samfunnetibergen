@@ -77,6 +77,7 @@ function member(
     week_note: null,
     trial: null,
     trains: [],
+    approved_above: [],
     training: [],
     missing_courses: [],
     ...extra,
