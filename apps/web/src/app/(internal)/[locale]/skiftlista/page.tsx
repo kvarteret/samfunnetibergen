@@ -67,6 +67,8 @@ export default async function SkiftlistaPage({
         week={load.week}
       />
       <Board
+        // Another week or bar starts afresh: a place or person chosen here must not follow along.
+        key={`${load.week.group_id}-${load.week.week_start}`}
         pool={load.pool}
         hints={load.hints}
         suggestions={load.suggestions}

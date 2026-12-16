@@ -16,6 +16,9 @@ import type {
 
 const OSLO = "Europe/Oslo"
 
+/** Personal refuses a longer week note. */
+export const WEEK_NOTE_MAX_LENGTH = 280
+
 /** `YYYY-MM-DD` of a moment, in Oslo. */
 export function osloDay(moment: string): string {
   return new Intl.DateTimeFormat("en-CA", {

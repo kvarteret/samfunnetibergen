@@ -61,6 +61,7 @@ import {
   summarize,
   timeOnShift,
   trainingRoles,
+  WEEK_NOTE_MAX_LENGTH,
   warningCounts,
 } from "../domain/board"
 import type {
@@ -1883,7 +1884,7 @@ function QualificationsDialog({
             <span className="text-sm">{t("weekPanel.note")}</span>
             <Textarea
               id={noteId}
-              maxLength={500}
+              maxLength={WEEK_NOTE_MAX_LENGTH}
               onChange={event => setNote(event.target.value)}
               rows={2}
               value={note}
