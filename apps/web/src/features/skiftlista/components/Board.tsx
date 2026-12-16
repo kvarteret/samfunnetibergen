@@ -68,14 +68,15 @@ import {
   WEEK_NOTE_MAX_LENGTH,
   warningCounts,
 } from "../domain/board"
-import type {
-  ActionResult,
-  BoardPlace,
-  BoardShift,
-  BoardWeek,
-  PoolMember,
-  ShiftWarning,
-  Suggestion,
+import {
+  type ActionResult,
+  type BoardPlace,
+  type BoardShift,
+  type BoardWeek,
+  codeBodySchema,
+  type PoolMember,
+  type ShiftWarning,
+  type Suggestion,
 } from "../domain/types"
 import { weekSheet } from "../domain/weekSheet"
 import { xlsx } from "../domain/xlsx"
@@ -286,6 +287,17 @@ export function Board({
   })
 
   function warningText(warning: ShiftWarning): string {
+    if (warning.code === "shift_uncovered") {
+      return t("warnings.shift_uncovered", {
+        reason: String(warning.data.reason),
+        from: osloTime(String(warning.data.starts_at)),
+        to: osloTime(String(warning.data.ends_at)),
+      })
+    }
+    const cause = codeBodySchema.safeParse(warning.data.refusal)
+    if (warning.code === "no_longer_allowed" && cause.success) {
+      return `${t("warnings.no_longer_allowed")}: ${reasonText(cause.data)}`
+    }
     return t.has(`warnings.${warning.code}`)
       ? t(`warnings.${warning.code}`, warning.data as Record<string, string>)
       : t("warnings.unknown")
@@ -398,6 +410,19 @@ export function Board({
     return t.has(`errors.${reason.code}`)
       ? t(`errors.${reason.code}`, reason.data as Record<string, string>)
       : t("errors.generic")
+  }
+
+  function suggestionText(s: Suggestion): string {
+    const role = s.role ? ` (${t(`roles.${s.role}`)})` : ""
+    return `${t("board.suggested")}${role}: ${names.get(s.volunteer_id) ?? ""}`
+  }
+
+  // Why the engine chose them: their answer, and how little they have worked.
+  function suggestionWhy(s: Suggestion): string {
+    return t("board.suggestedWhy", {
+      answer: t(`wish.${s.answer}`),
+      count: s.shifts_so_far,
+    })
   }
 
   function place(volunteerId: number) {
@@ -1369,7 +1394,12 @@ export function Board({
                                 ) : isSelected ? (
                                   t("board.choose")
                                 ) : suggestion ? (
-                                  `${t("board.suggested")}${suggestion.role ? ` (${t(`roles.${suggestion.role}`)})` : ""}: ${names.get(suggestion.volunteer_id) ?? ""}`
+                                  <>
+                                    <span>{suggestionText(suggestion)}</span>
+                                    <span className="text-xs text-foreground-muted">
+                                      {suggestionWhy(suggestion)}
+                                    </span>
+                                  </>
                                 ) : (
                                   t("board.free")
                                 )}
