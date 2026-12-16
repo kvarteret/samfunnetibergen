@@ -1,3 +1,5 @@
+import { TZDate } from "@date-fns/tz"
+
 import type {
   BoardPlace,
   BoardPlacement,
@@ -77,10 +79,15 @@ export function isoWeekNumber(day: string): number {
   return 1 + Math.round((date.getTime() - firstThursday.getTime()) / 604800000)
 }
 
-/** A `YYYY-MM-DD` from the `uke` search param, or the current week. */
+/** A `YYYY-MM-DD` from the `uke` search param, or the current week when it is not a real day. */
 export function parseWeek(value: string | string[] | undefined, today: string) {
   const raw = Array.isArray(value) ? value[0] : value
-  return weekStart(raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : today)
+  const date = new Date(
+    raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T12:00:00Z` : Number.NaN,
+  )
+  const real =
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === raw
+  return weekStart(real ? raw : today)
 }
 
 export type BoardGrid = {
@@ -521,26 +528,9 @@ export function otherWantDays(
 export function osloInstant(day: string, hhmm: string): string {
   const [y, m, d] = day.split("-").map(Number)
   const [h, min] = hhmm.split(":").map(Number)
-  const guess = Date.UTC(y, m - 1, d, h, min)
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Oslo",
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(new Date(guess))
-  const part = (type: string) =>
-    Number(parts.find(p => p.type === type)?.value ?? 0)
-  const shown = Date.UTC(
-    part("year"),
-    part("month") - 1,
-    part("day"),
-    part("hour"),
-    part("minute"),
-  )
-  return new Date(guess - (shown - guess)).toISOString()
+  // A clock change the same night is handled by the time zone's own rules.
+  const moment = new TZDate(y, m - 1, d, h, min, "Europe/Oslo")
+  return new Date(moment.getTime()).toISOString()
 }
 
 /**

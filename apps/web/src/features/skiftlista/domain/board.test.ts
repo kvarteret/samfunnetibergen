@@ -9,6 +9,7 @@ import {
   mergeCourseWarnings,
   needsTrainingShift,
   osloInstant,
+  osloTime,
   otherOptions,
   otherWantDays,
   parseWeek,
@@ -122,6 +123,9 @@ describe("weeks", () => {
     expect(parseWeek("2026-12-17", "2026-12-06")).toBe("2026-12-14")
     expect(parseWeek("nonsense", "2026-12-06")).toBe("2026-11-30")
     expect(parseWeek(undefined, "2026-12-06")).toBe("2026-11-30")
+    // Days that don't exist.
+    expect(parseWeek("2026-13-45", "2026-12-06")).toBe("2026-11-30")
+    expect(parseWeek("2027-02-30", "2026-12-06")).toBe("2026-11-30")
   })
 })
 
@@ -769,5 +773,18 @@ describe("skjenkerPlaces", () => {
     const kitchen = on([], [])
     for (const place of kitchen.places) place.place_kind = "kokk"
     expect(skjenkerPlaces(kitchen, NOW)).toBeNull()
+  })
+})
+
+describe("the nights the clocks change", () => {
+  it.each([
+    // Summer time starts at 02:00 on 28 March, and ends at 03:00 on 31 October.
+    ["2027-03-27T19:00:00Z", "01:30", "2027-03-28T00:30:00.000Z"],
+    ["2027-03-27T19:00:00Z", "03:30", "2027-03-28T01:30:00.000Z"],
+    ["2027-10-30T18:00:00Z", "01:30", "2027-10-30T23:30:00.000Z"],
+    ["2027-10-30T18:00:00Z", "03:30", "2027-10-31T02:30:00.000Z"],
+  ])("on the shift from %s, %s is %s", (starts_at, hhmm, instant) => {
+    expect(timeOnShift({ starts_at }, hhmm)).toBe(instant)
+    expect(osloTime(instant)).toBe(hhmm)
   })
 })
