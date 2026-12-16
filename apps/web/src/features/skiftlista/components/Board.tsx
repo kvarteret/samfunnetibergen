@@ -714,6 +714,7 @@ export function Board({
                     groupId: week.group_id,
                     week: week.week_start,
                     fromWeek: addDays(week.week_start, -7),
+                    version: week.version,
                   }),
                 )
               }

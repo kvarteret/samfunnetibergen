@@ -8,9 +8,10 @@ import { callShifts, type PersonalResult } from "../server/personal"
 
 /**
  * The leader's changes to a week. Each one runs on the Next server as the
- * logged-in leader, sends the week version it read, and returns the new
- * version, or Personal's error code for the board to show. Personal checks
- * every rule and permission; nothing here decides who may do what.
+ * logged-in leader and returns Personal's error code for the board to show, or
+ * the new version. A change to the week sends the version it read. What is kept
+ * per person (qualifications, a week off, the week note) has no version.
+ * Personal checks every rule and permission; nothing here decides who may do what.
  */
 
 function result(answer: PersonalResult<unknown>): ActionResult {
@@ -140,6 +141,7 @@ export async function copyPreviousWeek(input: {
   groupId: number
   week: string
   fromWeek: string
+  version: number
 }): Promise<ActionResult> {
   const day = /^\d{4}-\d{2}-\d{2}$/
   if (
@@ -156,6 +158,7 @@ export async function copyPreviousWeek(input: {
       {
         method: "POST",
         body: { from_week: input.fromWeek },
+        version: input.version,
       },
     ),
   )
