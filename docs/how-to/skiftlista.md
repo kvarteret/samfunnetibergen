@@ -64,7 +64,8 @@ Log in on Personal's `/login` with the dev user it prints, and open
 
 ## Code
 
-- `apps/web/src/app/[locale]/skiftlista/page.tsx`: the route.
+- `apps/web/src/app/(internal)/[locale]/skiftlista/page.tsx`: the route, in a
+  layout of its own with Personal's top bar.
 - `apps/web/src/features/skiftlista/domain/`: pure functions (grid, pool
   ranking, the week as an Excel sheet, clock times) with vitest tests.
 - `apps/web/src/features/skiftlista/server/`: calls to Personal.
