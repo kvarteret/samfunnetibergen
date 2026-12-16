@@ -996,7 +996,6 @@
       "others": "Everyone else",
       "noTrainerHere": "No trainer on this shift",
       "chosenPerson": "Selected: {name}. Choose an open place to place them.",
-      "choosePerson": "Choose {name}",
       "missingCourses": "Missing {names}",
       "showDay": "Show the answers for {day}",
       "sortedByDay": "Sorted by answers for {day}.",
@@ -1118,7 +1117,8 @@
       "cancel": "Cancel",
       "here": "Move {name} here",
       "swap": "Swap",
-      "start": "Move {name}"
+      "start": "Move {name}",
+      "hereLabel": "Move {name} to {kind} on {shift}"
     },
     "times": {
       "open": "Times for {name}",

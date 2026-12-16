@@ -993,7 +993,6 @@
       "others": "Alle andre",
       "noTrainerHere": "Ingen trener på dette skiftet",
       "chosenPerson": "Valgt: {name}. Trykk på en ledig plass for å sette inn.",
-      "choosePerson": "Velg {name}",
       "missingCourses": "Mangler {names}",
       "showDay": "Vis svarene for {day}",
       "sortedByDay": "Sortert etter svar for {day}.",
@@ -1115,7 +1114,8 @@
       "cancel": "Avbryt",
       "here": "Flytt {name} hit",
       "swap": "Bytt",
-      "start": "Flytt {name}"
+      "start": "Flytt {name}",
+      "hereLabel": "Flytt {name} til {kind} på {shift}"
     },
     "times": {
       "open": "Tider for {name}",

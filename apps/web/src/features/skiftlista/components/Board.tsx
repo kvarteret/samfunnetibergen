@@ -425,6 +425,33 @@ export function Board({
     })
   }
 
+  // The free place's button in words: what a click does, and what the button shows.
+  function placeLabel(shift: BoardShift, place: BoardPlace): string {
+    const where = {
+      kind: t(`kinds.${place.place_kind}`),
+      shift: shiftName(shift),
+    }
+    if (moving) return t("move.hereLabel", { name: moving.name, ...where })
+    if (chosenMember) {
+      const fit = placeFit(chosenMember, shift, place)
+      return [
+        t("board.insertLabel", { name: chosenMember.name, ...where }),
+        fit.replaces && t("board.replaces", { name: fit.replaces }),
+        ...fit.missingCourses.map(name => t("board.missingCourse", { name })),
+        ...fit.notes.map(note => t(`board.notes.${note}`)),
+      ]
+        .filter(Boolean)
+        .join(". ")
+    }
+    const suggestion = suggestedFor.get(place.place_id)
+    return [
+      t("board.selectPlace", where),
+      ...(suggestion
+        ? [suggestionText(suggestion), suggestionWhy(suggestion)]
+        : []),
+    ].join(". ")
+  }
+
   function place(volunteerId: number) {
     if (selected) placeOn(selected.place.place_id, volunteerId)
   }
@@ -516,16 +543,13 @@ export function Board({
           type="button"
           disabled={pending}
           aria-pressed={selected ? undefined : chosen === member.volunteer_id}
-          aria-label={
-            selected ? undefined : t("pool.choosePerson", { name: member.name })
-          }
-          onClick={() =>
-            selected
-              ? place(member.volunteer_id)
-              : setChosen(
-                  chosen === member.volunteer_id ? null : member.volunteer_id,
-                )
-          }
+          onClick={() => {
+            if (selected) return place(member.volunteer_id)
+            setMoving(null)
+            setChosen(
+              chosen === member.volunteer_id ? null : member.volunteer_id,
+            )
+          }}
           className={cn(
             selectionControlVariants({
               selected: false,
@@ -1149,7 +1173,8 @@ export function Board({
                                             p.placement_id
                                           }
                                           disabled={pending}
-                                          onClick={() =>
+                                          onClick={() => {
+                                            setChosen(null)
                                             setMoving(
                                               moving?.placementId ===
                                                 p.placement_id
@@ -1159,7 +1184,7 @@ export function Board({
                                                     name: p.name,
                                                   },
                                             )
-                                          }
+                                          }}
                                           className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
                                         >
                                           <ArrowLeftRight
@@ -1312,16 +1337,7 @@ export function Board({
                                 aria-pressed={
                                   chosenMember ? undefined : isSelected
                                 }
-                                aria-label={t(
-                                  chosenMember
-                                    ? "board.insertLabel"
-                                    : "board.selectPlace",
-                                  {
-                                    name: chosenMember?.name ?? "",
-                                    kind: t(`kinds.${place.place_kind}`),
-                                    shift: shiftName(shift),
-                                  },
-                                )}
+                                aria-label={placeLabel(shift, place)}
                                 disabled={pending}
                                 onClick={() =>
                                   moving
