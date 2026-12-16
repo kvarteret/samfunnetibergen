@@ -7,6 +7,7 @@ import {
   fetchStudentGroupSlugs,
 } from "@/lib/sanity/fetch"
 import { getOsloDateString } from "@/lib/sanity/fetch/shared"
+import { SINGLE_SCREEN } from "@/lib/single-screen"
 import { resolveSiteUrl } from "@/lib/site-url"
 import {
   buildLocalizedSitemapEntries,
@@ -18,6 +19,14 @@ export const revalidate = 3600
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = resolveSiteUrl()
+
+  if (SINGLE_SCREEN) {
+    return buildLocalizedSitemapEntries({
+      locales: routing.locales,
+      paths: ["/"],
+      siteUrl,
+    })
+  }
 
   const [pageSlugs, roomSlugs, groupSlugs, eventSlugs] = await Promise.all([
     fetchPageSlugs(),
