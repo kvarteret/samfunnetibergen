@@ -25,8 +25,10 @@ cookie to Personal's leader routes under `/api/v1/shifts`
   `/skiftlista` sends them back here.
 
 Every change is a server action (`apps/web/src/features/skiftlista/actions/`)
-that also sends `X-Skiftlista-Client: samfunnetibergen` and the week version it
-read as `If-Match`, so two leaders cannot overwrite each other unknowingly.
+that also sends `X-Skiftlista-Client: samfunnetibergen`. A change to the week
+sends the week version it read as `If-Match`, so two leaders cannot overwrite
+each other unknowingly. Qualifications, a week off and the week note belong to
+the person, not the week, and send no version.
 Personal answers errors and warnings as codes; the texts live in
 `messages/nb.json` and `messages/en.json` under `Skiftlista`.
 
@@ -34,12 +36,23 @@ The board opens on the bar asked for in `?bar=`, else the leader's own bar (one
 where they have a verv), else the last bar opened, else the first. `?uke=`
 picks the week and `?forslag=1` shows the engine's suggestions on the board.
 
+## The day link
+
+In a published week, a leader can pick a day and copy a link to its free places,
+for example for Slack. The link goes to `/appen/skift?bar=<group>&dag=<day>` on
+this website, since Slack only makes `https` links clickable. That page opens
+the Kvarteret app on the free places, and has links to the app stores for those
+who don't have the app. Anyone can open the page; it shows no names.
+
 ## Configuration
 
 Website (server-only):
 
 - `PERSONAL_APP_BASE_URL`: defaults to `https://personal.samfunnetibergen.no`.
 - `PERSONAL_SESSION_COOKIE_NAME`: defaults to `kvarteret_session`.
+- `SKIFTLISTA_APP_LINK_BASE`: what the day link opens, by default the app's own
+  scheme, `internbeviskvarteret://`. Set it only to test with another build of
+  the app.
 
 Personal:
 
