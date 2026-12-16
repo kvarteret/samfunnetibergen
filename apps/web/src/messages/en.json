@@ -943,6 +943,17 @@
       "requests": "{count, plural, one {# asks for the shift} other {# ask for the shift}}",
       "showRequests": "Show who asks for the shift"
     },
+    "skjenkere": {
+      "label": "Bartenders on {shift}",
+      "count": "{count, plural, one {# bartender} other {# bartenders}}",
+      "add": "Add a bartender to {shift}",
+      "remove": "Take away a bartender place on {shift}",
+      "blocked": {
+        "full": "A shift has at most {max} people.",
+        "fewest": "The shift needs at least one bartender and two places.",
+        "taken": "Every bartender place is taken. Remove or move a bartender first."
+      }
+    },
     "kinds": {
       "skiftleder": "Shift leader",
       "skjenker": "Bartender",

@@ -71,6 +71,7 @@ export default async function SkiftlistaPage({
         key={`${load.week.group_id}-${load.week.week_start}`}
         pool={load.pool}
         hints={load.hints}
+        now={Date.now()}
         suggestions={load.suggestions}
         today={today}
         week={load.week}

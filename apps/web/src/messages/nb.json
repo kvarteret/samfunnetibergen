@@ -940,6 +940,17 @@
       "requests": "{count, plural, one {# spør om skiftet} other {# spør om skiftet}}",
       "showRequests": "Vis hvem som spør om skiftet"
     },
+    "skjenkere": {
+      "label": "Skjenkere på {shift}",
+      "count": "{count, plural, one {# skjenker} other {# skjenkere}}",
+      "add": "Legg til en skjenker på {shift}",
+      "remove": "Ta bort en skjenkerplass på {shift}",
+      "blocked": {
+        "full": "Et skift har høyst {max} personer.",
+        "fewest": "Skiftet må ha minst én skjenker og to plasser.",
+        "taken": "Alle skjenkerplassene er tatt. Fjern eller flytt en skjenker først."
+      }
+    },
     "kinds": {
       "skiftleder": "Skiftleder",
       "skjenker": "Skjenker",

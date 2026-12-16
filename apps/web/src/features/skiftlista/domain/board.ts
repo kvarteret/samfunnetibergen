@@ -19,6 +19,12 @@ const OSLO = "Europe/Oslo"
 /** Personal refuses a longer week note. */
 export const WEEK_NOTE_MAX_LENGTH = 280
 
+/** The most people on a shift, the skiftleder included. Only this page has the limit. */
+export const MAX_PLACES_ON_SHIFT = 4
+
+/** Personal refuses to leave a shift with fewer places. */
+const MIN_PLACES_ON_SHIFT = 2
+
 /** `YYYY-MM-DD` of a moment, in Oslo. */
 export function osloDay(moment: string): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -185,6 +191,46 @@ function commonTitle(shifts: BoardShift[]): string {
 /** A place nobody holds, apart from people who reported absence. */
 export function isFree(place: BoardPlace): boolean {
   return place.placements.every(p => p.absent)
+}
+
+export function hasEnded(shift: BoardShift, now: number): boolean {
+  return Date.parse(shift.ends_at) <= now
+}
+
+export type SkjenkerPlaces = {
+  count: number
+  /** Why one more can't be added, or null when it can. */
+  addBlocked: "full" | null
+  /** The place to take away, or why none can be. */
+  remove: { placeId: number } | { blocked: "fewest" | "taken" }
+}
+
+/**
+ * How many skjenkere a shift has room for, and what a leader can change. Null
+ * when the number can't be changed: a cancelled or finished shift, and a
+ * kitchen shift, which has no skjenkere.
+ */
+export function skjenkerPlaces(
+  shift: BoardShift,
+  now: number,
+): SkjenkerPlaces | null {
+  if (shift.cancelled || hasEnded(shift, now)) return null
+  const places = shift.places.filter(p => p.place_kind === "skjenker")
+  if (places.length === 0) return null
+  // An empty place goes before one where someone reported absence.
+  const free =
+    places.findLast(p => p.placements.length === 0) ?? places.findLast(isFree)
+  const fewest =
+    places.length === 1 || shift.places.length <= MIN_PLACES_ON_SHIFT
+  return {
+    count: places.length,
+    addBlocked: shift.places.length >= MAX_PLACES_ON_SHIFT ? "full" : null,
+    remove: fewest
+      ? { blocked: "fewest" }
+      : free
+        ? { placeId: free.place_id }
+        : { blocked: "taken" },
+  }
 }
 
 function allWarnings(week: BoardWeek): ShiftWarning[] {

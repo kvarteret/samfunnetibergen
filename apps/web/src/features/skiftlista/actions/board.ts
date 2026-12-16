@@ -55,6 +55,34 @@ export async function removePlacement(input: {
   )
 }
 
+export async function addSkjenkerPlace(input: {
+  shiftId: number
+  version: number
+}): Promise<ActionResult> {
+  if (!positive(input.shiftId)) return invalid()
+  return result(
+    await callShifts(`/shifts/${input.shiftId}/places`, null, {
+      method: "POST",
+      body: { place_kind: "skjenker" },
+      version: input.version,
+    }),
+  )
+}
+
+/** Personal refuses when someone holds the place. */
+export async function removePlace(input: {
+  placeId: number
+  version: number
+}): Promise<ActionResult> {
+  if (!positive(input.placeId)) return invalid()
+  return result(
+    await callShifts(`/places/${input.placeId}`, null, {
+      method: "DELETE",
+      version: input.version,
+    }),
+  )
+}
+
 /**
  * Places every suggestion in turn, each with the version the previous one
  * returned. Stops at the first refusal, so the leader sees what is left.

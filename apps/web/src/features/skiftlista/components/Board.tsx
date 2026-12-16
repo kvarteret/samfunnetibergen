@@ -26,10 +26,12 @@ import { usePathname, useRouter } from "@/i18n/navigation"
 import { cn } from "@/lib/utils"
 import {
   acceptSuggestions,
+  addSkjenkerPlace,
   copyPreviousWeek,
   movePlacement,
   placeVolunteer,
   rememberBar,
+  removePlace,
   removePlacement,
   removeQualification,
   setPlacementTimes,
@@ -44,6 +46,7 @@ import {
   buildGrid,
   dayAnswer,
   filterPool,
+  hasEnded,
   isFree,
   isoWeekNumber,
   mergeCourseWarnings,
@@ -76,6 +79,7 @@ import type {
 import { weekSheet } from "../domain/weekSheet"
 import { xlsx } from "../domain/xlsx"
 import { DayLinkButton } from "./DayLinkButton"
+import { SkjenkerCount } from "./SkjenkerCount"
 
 type Selected = { place: BoardPlace; shift: BoardShift }
 type Failure = {
@@ -110,6 +114,7 @@ export function Board({
   pool,
   suggestions,
   hints,
+  now,
   today,
 }: {
   week: BoardWeek
@@ -117,6 +122,8 @@ export function Board({
   suggestions: Suggestion[] | null
   // The engine's suggestions for the week, for ranking the pool.
   hints: Suggestion[]
+  // When the page was made, in milliseconds.
+  now: number
   today: string
 }) {
   const t = useTranslations("Skiftlista")
@@ -299,6 +306,22 @@ export function Board({
       }
       router.refresh()
     })
+  }
+
+  // Personal doesn't refuse a finished shift, so a page left open checks again here.
+  function changePlaces(
+    shift: BoardShift,
+    action: () => Promise<ActionResult>,
+  ) {
+    run(async () =>
+      hasEnded(shift, Date.now())
+        ? { ok: false, code: "shift_ended", data: {} }
+        : action(),
+    )
+  }
+
+  function shiftName(shift: BoardShift): string {
+    return `${dayLabel.format(new Date(`${osloDay(shift.starts_at)}T12:00:00Z`))} ${shift.title} ${osloTime(shift.starts_at)}`
   }
 
   function placeOn(placeId: number, volunteerId: number, override = false) {
@@ -1198,7 +1221,7 @@ export function Board({
                                   {
                                     name: chosenMember?.name ?? "",
                                     kind: t(`kinds.${place.place_kind}`),
-                                    shift: `${dayLabel.format(new Date(`${osloDay(shift.starts_at)}T12:00:00Z`))} ${shift.title} ${osloTime(shift.starts_at)}`,
+                                    shift: shiftName(shift),
                                   },
                                 )}
                                 disabled={pending}
@@ -1288,6 +1311,25 @@ export function Board({
                         }
                         className="flex flex-col gap-2"
                       >
+                        <SkjenkerCount
+                          disabled={pending}
+                          name={shiftName(shift)}
+                          now={now}
+                          shift={shift}
+                          onAdd={() =>
+                            changePlaces(shift, () =>
+                              addSkjenkerPlace({
+                                shiftId: shift.shift_id,
+                                version: week.version,
+                              }),
+                            )
+                          }
+                          onRemove={placeId =>
+                            changePlaces(shift, () =>
+                              removePlace({ placeId, version: week.version }),
+                            )
+                          }
+                        />
                         {shift.warnings.map(w => (
                           <Tag
                             key={`${w.code}-${JSON.stringify(w.data)}`}

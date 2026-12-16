@@ -18,6 +18,7 @@ import {
   rankByDay,
   rankPool,
   shiftHas,
+  skjenkerPlaces,
   summarize,
   timeOnShift,
   trainingRoles,
@@ -708,5 +709,65 @@ describe("chooseGroup", () => {
     const notOwn = groups.map(g => ({ ...g, own: false }))
     expect(chooseGroup(notOwn, null, 10).group_id).toBe(10)
     expect(chooseGroup(notOwn, null, null).group_id).toBe(9)
+  })
+})
+
+describe("skjenkerPlaces", () => {
+  const NOW = Date.parse("2026-12-14T09:00:00Z")
+  const on = (...holders: string[][]) =>
+    shift(5, "Dagskift", "2026-12-14T10:30:00Z", holders)
+
+  it("goes from one skjenker to three beside the skiftleder", () => {
+    expect(skjenkerPlaces(on(["Ronja F."], []), NOW)).toEqual({
+      count: 1,
+      addBlocked: null,
+      remove: { blocked: "fewest" },
+    })
+    expect(skjenkerPlaces(on(["Ronja F."], [], [], []), NOW)).toEqual({
+      count: 3,
+      addBlocked: "full",
+      remove: { placeId: 53 },
+    })
+  })
+
+  it("shows a shift with more than the limit, and only lets it shrink", () => {
+    expect(skjenkerPlaces(on([], [], [], [], []), NOW)).toEqual({
+      count: 4,
+      addBlocked: "full",
+      remove: { placeId: 54 },
+    })
+  })
+
+  it("takes away a free place, an empty one before an absent person's", () => {
+    expect(skjenkerPlaces(on([], [], ["Tuva D."]), NOW)?.remove).toEqual({
+      placeId: 51,
+    })
+    expect(skjenkerPlaces(on([], [], ["Eira H. (syk)"]), NOW)?.remove).toEqual({
+      placeId: 51,
+    })
+    expect(
+      skjenkerPlaces(on([], ["Eira H. (syk)"], ["Tuva D."]), NOW)?.remove,
+    ).toEqual({ placeId: 51 })
+  })
+
+  it("says when every skjenker place is taken, also if the skiftleder's is free", () => {
+    expect(
+      skjenkerPlaces(on([], ["Clara S."], ["Tuva D."]), NOW)?.remove,
+    ).toEqual({ blocked: "taken" })
+  })
+
+  it("keeps two places on a shift without a skiftleder", () => {
+    const two = on([], [])
+    two.places[0].place_kind = "skjenker"
+    expect(skjenkerPlaces(two, NOW)?.remove).toEqual({ blocked: "fewest" })
+  })
+
+  it("is not for cancelled, finished or kitchen shifts", () => {
+    expect(skjenkerPlaces({ ...on([], []), cancelled: true }, NOW)).toBeNull()
+    const ended = on([], [])
+    expect(skjenkerPlaces(ended, Date.parse(ended.ends_at))).toBeNull()
+    const kitchen = on([], [])
+    for (const place of kitchen.places) place.place_kind = "kokk"
+    expect(skjenkerPlaces(kitchen, NOW)).toBeNull()
   })
 })
