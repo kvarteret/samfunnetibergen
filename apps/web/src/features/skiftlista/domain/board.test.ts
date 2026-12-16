@@ -4,6 +4,7 @@ import {
   buildGrid,
   chooseGroup,
   dayAnswer,
+  daysElsewhere,
   filterPool,
   isoWeekNumber,
   mergeCourseWarnings,
@@ -98,6 +99,8 @@ function member(name: string, patch: Partial<PoolMember> = {}): PoolMember {
     qualifications: { skjenker: "approved" },
     shifts_this_week: 0,
     shifts_this_month: 0,
+    minutes_this_week: 0,
+    busy_days: [],
     answer_status: "done",
     wishes: {},
     week_off: false,
@@ -230,7 +233,8 @@ describe("summarize", () => {
     expect(summary.warnings).toBe(0)
     // The empty skjenker place and the place whose holder is off sick.
     expect(summary.free).toBe(2)
-    expect(summary.answered).toBe(2)
+    // Not Ylva, who belongs to another bar.
+    expect(summary.answered).toBe(1)
     expect(summary.trialWithoutShift.map(m => m.name)).toEqual(["Nora"])
   })
 })
@@ -281,15 +285,17 @@ describe("filterPool", () => {
         trial: { ends_on: "2026-12-25", has_trial_shift: false },
       }),
     ]
-    expect(filterPool(pool, ["noShift"], "").map(m => m.name)).toEqual([
+    expect(filterPool(pool, ["noShift"], "", 7).map(m => m.name)).toEqual([
       "Even",
       "Nora",
     ])
     expect(
-      filterPool(pool, ["noShift", "skiftleder"], "").map(m => m.name),
+      filterPool(pool, ["noShift", "skiftleder"], "", 7).map(m => m.name),
     ).toEqual(["Even"])
-    expect(filterPool(pool, ["trial"], "").map(m => m.name)).toEqual(["Nora"])
-    expect(filterPool(pool, [], "ev").map(m => m.name)).toEqual(["Even"])
+    expect(filterPool(pool, ["trial"], "", 7).map(m => m.name)).toEqual([
+      "Nora",
+    ])
+    expect(filterPool(pool, [], "ev", 7).map(m => m.name)).toEqual(["Even"])
   })
 })
 
@@ -786,5 +792,33 @@ describe("the nights the clocks change", () => {
   ])("on the shift from %s, %s is %s", (starts_at, hhmm, instant) => {
     expect(timeOnShift({ starts_at }, hhmm)).toBe(instant)
     expect(osloTime(instant)).toBe(hhmm)
+  })
+})
+
+describe("the bar's own people and people from other bars", () => {
+  const own = member("Kari", { answer_status: "not_answered" })
+  const other = member("Ola N", {
+    volunteer_id: 0,
+    member_of: 8,
+    answer_status: "not_answered",
+    busy_days: ["2026-12-17", "2026-12-18"],
+  })
+
+  it("counts and filters answers for the bar's own people only", () => {
+    const answered = member("Even", { answer_status: "done" })
+    const summary = summarize(WEEK, [own, other, answered])
+    expect([summary.answered, summary.ownPeople]).toEqual([1, 2])
+    expect(filterPool([own, other, answered], ["notAnswered"], "", 7)).toEqual([
+      own,
+    ])
+  })
+
+  it("lists the days someone works in another bar", () => {
+    // The helper gives the first one on a place volunteer id 0, like Ola.
+    const here = shift(1, "Pub", "2026-12-17T19:00:00Z", [["Ola N"]])
+    const sick = shift(1, "Pub", "2026-12-17T19:00:00Z", [["Ola N (syk)"]])
+    expect(daysElsewhere(other, [])).toEqual(["2026-12-17", "2026-12-18"])
+    expect(daysElsewhere(other, [here])).toEqual(["2026-12-18"])
+    expect(daysElsewhere(other, [sick])).toEqual(["2026-12-17", "2026-12-18"])
   })
 })

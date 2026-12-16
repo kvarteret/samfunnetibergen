@@ -18,13 +18,13 @@ export async function WeekHeader({
   group,
   week,
   answered,
-  poolSize,
+  ownPeople,
 }: {
   groups: { group_id: number; name: string }[]
   group: ShiftGroup
   week: BoardWeek
   answered: number
-  poolSize: number
+  ownPeople: number
 }) {
   const t = await getTranslations("Skiftlista.header")
   const format = await getFormatter()
@@ -67,7 +67,7 @@ export async function WeekHeader({
             )}
           </div>
           <p className="text-foreground-muted">
-            {range} · {t("answered", { answered, total: poolSize })}
+            {range} · {t("answered", { answered, total: ownPeople })}
           </p>
         </div>
         <div className="flex gap-2">

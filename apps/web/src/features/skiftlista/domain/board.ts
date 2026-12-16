@@ -308,12 +308,16 @@ export type BoardSummary = {
   warnings: number
   free: number
   answered: number
-  poolSize: number
+  ownPeople: number
   trialWithoutShift: PoolMember[]
 }
 
-/** The counters at the top of the board. */
+/**
+ * The counters at the top of the board. Who has answered counts only the bar's
+ * own people: in a draft week the others aren't asked about its shifts.
+ */
 export function summarize(week: BoardWeek, pool: PoolMember[]): BoardSummary {
+  const own = pool.filter(m => m.member_of === week.group_id)
   const warnings = allWarnings(week)
   return {
     problems: warnings.filter(w => w.severity === "problem").length,
@@ -322,21 +326,20 @@ export function summarize(week: BoardWeek, pool: PoolMember[]): BoardSummary {
       .filter(s => !s.cancelled)
       .flatMap(s => s.places)
       .filter(isFree).length,
-    answered: pool.filter(m => m.answer_status === "done").length,
-    poolSize: pool.length,
+    answered: own.filter(m => m.answer_status === "done").length,
+    ownPeople: own.length,
     // Only the bar's own: people on trial elsewhere get their shift there.
-    trialWithoutShift: pool.filter(
-      m => m.member_of === week.group_id && m.trial && !m.trial.has_trial_shift,
-    ),
+    trialWithoutShift: own.filter(m => m.trial && !m.trial.has_trial_shift),
   }
 }
 
 const POOL_FILTERS = {
   noShift: member => member.shifts_this_week === 0,
   skiftleder: member => "skiftleder" in member.qualifications,
-  notAnswered: member => member.answer_status === "not_answered",
+  notAnswered: (member, groupId) =>
+    member.member_of === groupId && member.answer_status === "not_answered",
   trial: member => member.trial !== null,
-} satisfies Record<string, (member: PoolMember) => boolean>
+} satisfies Record<string, (member: PoolMember, groupId: number) => boolean>
 
 export type PoolFilter = keyof typeof POOL_FILTERS
 
@@ -345,12 +348,13 @@ export function filterPool(
   pool: PoolMember[],
   filters: PoolFilter[],
   search: string,
+  groupId: number,
 ): PoolMember[] {
   const needle = search.trim().toLocaleLowerCase("nb")
   return pool.filter(
     member =>
       (!needle || member.name.toLocaleLowerCase("nb").includes(needle)) &&
-      filters.every(filter => POOL_FILTERS[filter](member)),
+      filters.every(filter => POOL_FILTERS[filter](member, groupId)),
   )
 }
 
@@ -522,6 +526,27 @@ export function otherWantDays(
     )
     .map(s => osloDay(s.starts_at))
   return [...new Set(days)].sort()
+}
+
+/** Days someone works in another bar, from their busy days and this bar's shifts. */
+export function daysElsewhere(
+  member: PoolMember,
+  shifts: BoardShift[],
+): string[] {
+  const here = new Set(
+    shifts
+      .filter(
+        s =>
+          !s.cancelled &&
+          s.places.some(place =>
+            place.placements.some(
+              p => p.volunteer_id === member.volunteer_id && !p.absent,
+            ),
+          ),
+      )
+      .map(s => osloDay(s.starts_at)),
+  )
+  return member.busy_days.filter(day => !here.has(day))
 }
 
 /** The instant of an Oslo wall-clock time on a day, as an ISO string. */

@@ -45,6 +45,7 @@ import {
   type BoardFocus,
   buildGrid,
   dayAnswer,
+  daysElsewhere,
   filterPool,
   hasEnded,
   isFree,
@@ -105,6 +106,11 @@ const warningTag = "border-secondary bg-secondary text-secondary-foreground"
 
 // What a clicked counter points out: the person, the shift's own warning or the free place.
 const pointedOutFrame = "ring-2 ring-foreground ring-offset-2"
+
+/** Hours this week, to the nearest half. */
+function hoursOf(member: PoolMember): number {
+  return Math.round(member.minutes_this_week / 30) / 2
+}
 
 function daysUntil(day: string, today: string): number {
   const ms = Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)
@@ -215,7 +221,7 @@ export function Board({
         .filter(s => !s.cancelled && osloDay(s.starts_at) === day)
         .map(s => s.shift_id)
     : []
-  const filteredPool = filterPool(pool, filters, search)
+  const filteredPool = filterPool(pool, filters, search, week.group_id)
   // Who asks for the chosen shift, or for a shift on the chosen day.
   const asking = new Set(
     selected
@@ -436,11 +442,28 @@ export function Board({
   }
 
   // Someone already on the chosen shift doesn't need it.
+  const asks = (m: PoolMember) =>
+    selected !== null &&
+    asking.has(m.volunteer_id) &&
+    !onSelectedIds.includes(m.volunteer_id)
   const needsHere = (m: PoolMember) =>
+    !asks(m) &&
     needsTrainingShift(m, week.group_id) &&
     !onSelectedIds.includes(m.volunteer_id)
-  const needsShift = visiblePool.filter(needsHere)
-  const others = visiblePool.filter(m => !needsHere(m))
+  // In this order, whoever asked for the chosen shift first.
+  const groupsOfPeople = [
+    { id: "asks", title: t("pool.asks"), people: visiblePool.filter(asks) },
+    {
+      id: "needs-shift",
+      title: t("pool.needsShift"),
+      people: visiblePool.filter(needsHere),
+    },
+    {
+      id: "everyone-else",
+      title: t("pool.others"),
+      people: visiblePool.filter(m => !asks(m) && !needsHere(m)),
+    },
+  ].filter(group => group.people.length > 0)
   const trainedOnSelected = selected
     ? selected.shift.places.flatMap(place =>
         place.placements
@@ -449,7 +472,14 @@ export function Board({
       )
     : []
 
+  function dayNames(days: string[]): string {
+    return days
+      .map(d => weekdayLabel.format(new Date(`${d}T12:00:00Z`)))
+      .join(", ")
+  }
+
   function renderMember(member: PoolMember) {
+    const elsewhere = daysElsewhere(member, week.shifts)
     const answer = selected
       ? member.wishes[String(selected.shift.shift_id)]
       : day
@@ -518,9 +548,9 @@ export function Board({
                 0 && (
                 <span className="text-xs text-foreground-muted">
                   {t("pool.alsoWants", {
-                    days: otherWantDays(member, week.shifts, contextShiftIds)
-                      .map(d => weekdayLabel.format(new Date(`${d}T12:00:00Z`)))
-                      .join(", "),
+                    days: dayNames(
+                      otherWantDays(member, week.shifts, contextShiftIds),
+                    ),
                   })}
                 </span>
               )}
@@ -535,11 +565,19 @@ export function Board({
                   ? t("pool.weekOff")
                   : t("pool.shiftsThisWeek", {
                       count: member.shifts_this_week,
+                      hours: hoursOf(member),
                     })}
             </span>
+            {elsewhere.length > 0 && (
+              <span className="text-xs text-foreground-muted">
+                {t("pool.elsewhere", { days: dayNames(elsewhere) })}
+              </span>
+            )}
             {member.member_of !== week.group_id && (
               <span className="text-xs text-foreground-muted">
-                {t("pool.otherGroup")}
+                {member.member_of_name
+                  ? t("pool.otherGroup", { name: member.member_of_name })
+                  : t("pool.otherGroupUnknown")}
               </span>
             )}
             {selected &&
@@ -580,14 +618,18 @@ export function Board({
             <Tag
               className="shrink-0 whitespace-nowrap normal-case tracking-normal"
               variant={
-                answer === "cannot"
-                  ? "destructive"
-                  : answer === "want"
-                    ? "success"
-                    : "outline"
+                member.week_off
+                  ? "outline"
+                  : answer === "cannot"
+                    ? "destructive"
+                    : answer === "want"
+                      ? "success"
+                      : "outline"
               }
             >
-              {t(`wish.${answer ?? "none"}`)}
+              {member.week_off
+                ? t("pool.weekOff")
+                : t(`wish.${answer ?? "none"}`)}
             </Tag>
           )}
         </button>
@@ -1416,7 +1458,9 @@ export function Board({
                             {t("board.answerOf", {
                               name: chosenMember.name,
                               answer: t(
-                                `wish.${(chosenMember.week_off ? null : chosenMember.wishes[String(shift.shift_id)]) ?? "none"}`,
+                                chosenMember.week_off
+                                  ? "pool.weekOff"
+                                  : `wish.${chosenMember.wishes[String(shift.shift_id)] ?? "none"}`,
                               ).toLocaleLowerCase(locale),
                             })}
                           </span>
@@ -1482,35 +1526,24 @@ export function Board({
             value={filters}
           />
           <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
-            {needsShift.length > 0 && (
+            {visiblePool.length === 0 && (
+              <p className="text-foreground-muted">{t("pool.empty")}</p>
+            )}
+            {groupsOfPeople.map(group => (
               <section
-                aria-labelledby="needs-shift"
+                key={group.id}
+                aria-label={group.title}
                 className="flex flex-col gap-2"
               >
-                <h3 id="needs-shift" className="font-heading">
-                  {t("pool.needsShift")}
-                </h3>
+                {/* Everyone in one group needs no heading. */}
+                {groupsOfPeople[0].id !== "everyone-else" && (
+                  <h3 className="font-heading">{group.title}</h3>
+                )}
                 <ul className="flex flex-col gap-2">
-                  {needsShift.map(renderMember)}
+                  {group.people.map(renderMember)}
                 </ul>
               </section>
-            )}
-            <section
-              aria-labelledby="everyone-else"
-              className="flex flex-col gap-2"
-            >
-              {needsShift.length > 0 && (
-                <h3 id="everyone-else" className="font-heading">
-                  {t("pool.others")}
-                </h3>
-              )}
-              <ul className="flex flex-col gap-2">
-                {visiblePool.length === 0 && (
-                  <li className="text-foreground-muted">{t("pool.empty")}</li>
-                )}
-                {others.map(renderMember)}
-              </ul>
-            </section>
+            ))}
           </div>
         </aside>
       </div>
@@ -1909,7 +1942,10 @@ function QualificationsDialog({
             <p className="text-sm text-foreground-muted">
               {member.week_off
                 ? t("pool.weekOff")
-                : t("pool.shiftsThisWeek", { count: member.shifts_this_week })}
+                : t("pool.shiftsThisWeek", {
+                    count: member.shifts_this_week,
+                    hours: hoursOf(member),
+                  })}
             </p>
           </div>
           <button

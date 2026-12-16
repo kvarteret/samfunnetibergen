@@ -63,7 +63,7 @@ export default async function SkiftlistaPage({
         answered={summary.answered}
         group={load.group}
         groups={load.groups}
-        poolSize={summary.poolSize}
+        ownPeople={summary.ownPeople}
         week={load.week}
       />
       <Board

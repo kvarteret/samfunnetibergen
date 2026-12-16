@@ -88,9 +88,15 @@ export const poolMemberSchema = z.object({
   volunteer_id: z.number(),
   name: z.string(),
   member_of: z.number(),
+  // The name of that group. Older versions of Personal don't send it.
+  member_of_name: z.string().optional(),
   qualifications: z.record(z.string(), z.enum(["in_training", "approved"])),
   shifts_this_week: z.number(),
   shifts_this_month: z.number(),
+  // Planned minutes this week, with part times counted as they are.
+  minutes_this_week: z.number().default(0),
+  // Days this week with a shift in any bar.
+  busy_days: z.array(z.string()).default([]),
   answer_status: z.enum(["not_answered", "started", "done"]),
   wishes: z.record(z.string(), wishAnswerSchema),
   week_off: z.boolean(),

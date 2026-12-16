@@ -69,6 +69,8 @@ function member(
     qualifications,
     shifts_this_week: 0,
     shifts_this_month: 0,
+    minutes_this_week: 0,
+    busy_days: [],
     answer_status: "done",
     wishes: {},
     week_off: false,

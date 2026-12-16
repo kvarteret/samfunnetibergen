@@ -882,7 +882,7 @@
     },
     "header": {
       "week": "Uke {number}",
-      "answered": "{answered} av {total} har svart",
+      "answered": "{answered} av {total} i baren har svart",
       "previousWeek": "Forrige uke",
       "nextWeek": "Neste uke",
       "groups": "Grupper",
@@ -976,11 +976,11 @@
         "notAnswered": "Ikke svart",
         "trial": "På prøve"
       },
-      "shiftsThisWeek": "{count, plural, =0 {Ingen skift denne uka} one {# skift denne uka} other {# skift denne uka}}",
+      "shiftsThisWeek": "{count, plural, =0 {Ingen skift denne uka} one {# skift denne uka} other {# skift denne uka}}{hours, plural, =0 {} other { · # t}}",
       "trial": "Prøve · {days, plural, one {# dag igjen} other {# dager igjen}}",
       "trialShift": "har prøveskift",
       "noTrialShift": "ingen prøveskift",
-      "otherGroup": "Fra en annen gruppe",
+      "otherGroup": "Fra {name}",
       "weekOff": "Fri denne uka",
       "selected": "Valgt: {shift} · {kind}",
       "pickPlace": "Velg en ledig plass for å se svarene for skiftet og plassere noen.",
@@ -1003,7 +1003,10 @@
       "alsoWants": "Vil også: {days}",
       "requested": "Spør om skiftet",
       "trainingProgress": "Opplæring {kind}: {done}/{required}",
-      "readyToApprove": "klar for godkjenning"
+      "readyToApprove": "klar for godkjenning",
+      "otherGroupUnknown": "Fra en annen gruppe",
+      "elsewhere": "Jobber et annet sted: {days}",
+      "asks": "Spør om skiftet"
     },
     "warnings": {
       "prerequisite_overridden": "Kurs overstyrt",

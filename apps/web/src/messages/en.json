@@ -885,7 +885,7 @@
     },
     "header": {
       "week": "Week {number}",
-      "answered": "{answered} of {total} have answered",
+      "answered": "{answered} of {total} in the bar have answered",
       "previousWeek": "Previous week",
       "nextWeek": "Next week",
       "groups": "Groups",
@@ -979,11 +979,11 @@
         "notAnswered": "No answer",
         "trial": "On trial"
       },
-      "shiftsThisWeek": "{count, plural, =0 {No shifts this week} one {# shift this week} other {# shifts this week}}",
+      "shiftsThisWeek": "{count, plural, =0 {No shifts this week} one {# shift this week} other {# shifts this week}}{hours, plural, =0 {} other { · # h}}",
       "trial": "Trial · {days, plural, one {# day left} other {# days left}}",
       "trialShift": "has a trial shift",
       "noTrialShift": "no trial shift",
-      "otherGroup": "From another group",
+      "otherGroup": "From {name}",
       "weekOff": "Off this week",
       "selected": "Selected: {shift} · {kind}",
       "pickPlace": "Choose an open place to see the answers for that shift and place someone.",
@@ -1006,7 +1006,10 @@
       "alsoWants": "Also wants: {days}",
       "requested": "Asks for the shift",
       "trainingProgress": "Training {kind}: {done}/{required}",
-      "readyToApprove": "ready to approve"
+      "readyToApprove": "ready to approve",
+      "otherGroupUnknown": "From another group",
+      "elsewhere": "Works elsewhere: {days}",
+      "asks": "Ask for the shift"
     },
     "warnings": {
       "prerequisite_overridden": "Course overridden",
