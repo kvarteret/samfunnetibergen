@@ -27,6 +27,8 @@ export type BoardLoad =
       pool: PoolMember[]
       // Shown on the board after "Lag forslag".
       suggestions: Suggestion[] | null
+      // Asked for, but Personal didn't answer.
+      suggestionsFailed: boolean
       // Always read: the pool puts the engine's choice for a place first.
       hints: Suggestion[]
     }
@@ -74,6 +76,7 @@ export async function loadBoard({
     week: board.data,
     pool: pool.data,
     suggestions: withSuggestions && suggestions.ok ? suggestions.data : null,
+    suggestionsFailed: withSuggestions && !suggestions.ok,
     hints: suggestions.ok ? suggestions.data : [],
   }
 }

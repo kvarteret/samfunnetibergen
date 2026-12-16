@@ -1087,7 +1087,8 @@
       "missingCourse": "Mangler {name}.",
       "after": "Plasseringen får en rød advarsel til det er ordnet.",
       "ok": "Sett inn likevel",
-      "cancel": "Avbryt"
+      "cancel": "Avbryt",
+      "introSwap": "{name} og {other} bytter plass. Minst én av dem oppfyller ikke alt den nye plassen krever:"
     },
     "qualifications": {
       "open": "Endre",

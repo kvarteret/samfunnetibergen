@@ -73,6 +73,7 @@ export default async function SkiftlistaPage({
         hints={load.hints}
         now={Date.now()}
         suggestions={load.suggestions}
+        suggestionsFailed={load.suggestionsFailed}
         today={today}
         week={load.week}
       />

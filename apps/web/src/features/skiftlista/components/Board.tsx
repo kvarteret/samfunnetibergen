@@ -92,6 +92,8 @@ type Reason = { code: string; data: Record<string, unknown> }
 
 type Confirm = {
   name: string
+  // The other one in a swap: the reasons can be about either.
+  swapWith?: string
   reasons: Reason[]
   confirm: () => void
 }
@@ -113,6 +115,7 @@ export function Board({
   week,
   pool,
   suggestions,
+  suggestionsFailed,
   hints,
   now,
   today,
@@ -120,6 +123,8 @@ export function Board({
   week: BoardWeek
   pool: PoolMember[]
   suggestions: Suggestion[] | null
+  // Asked for, but Personal didn't answer.
+  suggestionsFailed: boolean
   // The engine's suggestions for the week, for ranking the pool.
   hints: Suggestion[]
   // When the page was made, in milliseconds.
@@ -283,12 +288,20 @@ export function Board({
   function run(
     action: () => Promise<ActionResult>,
     // When Personal asks the leader to confirm: who, and how to place them anyway.
-    confirmAs?: { name: string; confirm: () => void },
+    confirmAs?: Omit<Confirm, "reasons">,
     keepSelected = false,
   ) {
     setFailure(null)
     startTransition(async () => {
-      const answer = await action()
+      let answer: ActionResult
+      try {
+        answer = await action()
+      } catch {
+        // The browser didn't reach the website. Keep the board as it is: a refresh
+        // would leave the page too.
+        setFailure({ code: "unavailable", data: {} })
+        return
+      }
       if (answer.ok) {
         if (!keepSelected) {
           setSelected(null)
@@ -340,7 +353,7 @@ export function Board({
     )
   }
 
-  function moveTo(placeId: number, exchange: boolean, override = false) {
+  function moveTo(placeId: number, swapWith?: string, override = false) {
     if (!moving) return
     const current = moving
     run(
@@ -348,15 +361,16 @@ export function Board({
         movePlacement({
           placementId: current.placementId,
           placeId,
-          exchange,
+          exchange: swapWith !== undefined,
           override,
           version: week.version,
         }),
       {
         name: current.name,
+        swapWith,
         confirm: () => {
           setMoving(current)
-          moveTo(placeId, exchange, true)
+          moveTo(placeId, swapWith, true)
         },
       },
     )
@@ -414,6 +428,8 @@ export function Board({
 
   function showSuggestions(show: boolean) {
     const params = new URLSearchParams(window.location.search)
+    // Asked again after it failed: the address is the same, so ask for fresh data.
+    if (show && params.get("forslag") === "1") return router.refresh()
     if (show) params.set("forslag", "1")
     else params.delete("forslag")
     router.push(`${pathname}?${params.toString()}`)
@@ -579,7 +595,11 @@ export function Board({
           type="button"
           disabled={pending}
           aria-label={t("qualifications.openFor", { name: member.name })}
-          onClick={() => setQualifying(member.volunteer_id)}
+          onClick={() => {
+            // An earlier error on the board is not about this person.
+            setFailure(null)
+            setQualifying(member.volunteer_id)
+          }}
           className="mt-1 text-xs text-foreground-muted underline underline-offset-2 hover:text-foreground"
         >
           {t("qualifications.open")}
@@ -780,6 +800,11 @@ export function Board({
           onDone={() => setReportOpen(false)}
         />
       )}
+      {suggestionsFailed && (
+        <Alert variant="destructive">
+          <AlertDescription>{t("errors.unavailable")}</AlertDescription>
+        </Alert>
+      )}
       {suggestions !== null && suggestions.length === 0 && (
         <Alert>
           <AlertDescription>{t("actions.noSuggestions")}</AlertDescription>
@@ -815,6 +840,7 @@ export function Board({
       {confirm && (
         <ConfirmPlacement
           name={confirm.name}
+          swapWith={confirm.swapWith}
           reasons={confirm.reasons.map(reasonText)}
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
@@ -883,6 +909,10 @@ export function Board({
                       volunteerId: qualifyingMember.volunteer_id,
                       placeKind: kind,
                       status,
+                      approvedInWeek:
+                        qualifyingMember.qualifications[kind] === "approved"
+                          ? week.week_start
+                          : null,
                     }),
               undefined,
               true,
@@ -1033,7 +1063,7 @@ export function Board({
                                         type="button"
                                         disabled={pending}
                                         onClick={() =>
-                                          moveTo(place.place_id, true)
+                                          moveTo(place.place_id, p.name)
                                         }
                                         className="focus-brutal rounded-base px-1 text-xs underline underline-offset-2"
                                       >
@@ -1227,7 +1257,7 @@ export function Board({
                                 disabled={pending}
                                 onClick={() =>
                                   moving
-                                    ? moveTo(place.place_id, false)
+                                    ? moveTo(place.place_id)
                                     : chosenMember
                                       ? placeOn(
                                           place.place_id,
@@ -1709,11 +1739,13 @@ function useModal(onClose: () => void) {
 /** Asks the leader before placing someone the rules would refuse. */
 function ConfirmPlacement({
   name,
+  swapWith,
   reasons,
   onConfirm,
   onCancel,
 }: {
   name: string
+  swapWith?: string
   reasons: string[]
   onConfirm: () => void
   onCancel: () => void
@@ -1726,7 +1758,11 @@ function ConfirmPlacement({
         <h2 id="confirm-title" className="font-heading text-xl">
           {t("title")}
         </h2>
-        <p>{t("intro", { name })}</p>
+        <p>
+          {swapWith === undefined
+            ? t("intro", { name })
+            : t("introSwap", { name, other: swapWith })}
+        </p>
         <ul className="list-disc pl-5">
           {reasons.map(reason => (
             <li key={reason}>{reason}</li>

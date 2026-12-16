@@ -1090,7 +1090,8 @@
       "missingCourse": "Missing {name}.",
       "after": "The placement gets a red warning until it is sorted out.",
       "ok": "Place anyway",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "introSwap": "{name} and {other} swap places. At least one of them does not meet everything the new place requires:"
     },
     "qualifications": {
       "open": "Edit",
