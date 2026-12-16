@@ -13,6 +13,12 @@ describe("singleScreenRedirect", () => {
     expect(singleScreenRedirect("/nb/some-page/")).toBe("/nb")
   })
 
+  it("keeps the internal leader page", () => {
+    expect(singleScreenRedirect("/nb/skiftlista")).toBeNull()
+    expect(singleScreenRedirect("/en/skiftlista/")).toBeNull()
+    expect(singleScreenRedirect("/nb/skiftlista-info")).toBe("/nb")
+  })
+
   it("ignores paths outside the localized site", () => {
     expect(singleScreenRedirect("/")).toBeNull()
     expect(singleScreenRedirect("/arrangementer")).toBeNull()
