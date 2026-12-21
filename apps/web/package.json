@@ -51,6 +51,7 @@
     "cheerio": "^1.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "core-js": "^3.50.0",
     "date-fns": "^4.4.0",
     "echarts": "^6.1.0",
     "embla-carousel-react": "^8.6.0",
@@ -82,7 +83,7 @@
     "qs": "6.16.0",
     "postcss": "8.5.18",
     "hono": "4.13.8",
-    "dompurify": "3.4.16",
+    "dompurify": "3.4.17",
     "ip-address": "10.7.2",
     "sharp": "0.35.5",
     "prismjs": "1.30.0",
@@ -122,5 +123,12 @@
     "esbuild@0.28.2": true,
     "fsevents@2.3.3": true,
     "workerd@1.20260926.1": true
-  }
+  },
+  "browserslist": [
+    "chrome >= 108",
+    "edge >= 108",
+    "firefox >= 107",
+    "safari >= 16",
+    "ios_saf >= 16"
+  ]
 }

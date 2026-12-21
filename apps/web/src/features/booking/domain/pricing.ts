@@ -1,6 +1,6 @@
 import {
+  bookableRangesForDate,
   type ClosedDate,
-  combineOpeningRangesForDate,
   hasOpeningHoursRows,
   type OpeningHours,
   timeToMinutes,
@@ -77,7 +77,7 @@ function billableHoursForRoom(
   const hasRoomHours = hasOpeningHoursRows(room.openingHours ?? null)
   if (!hasRoomHours || (endDate && endDate !== startDate)) return totalHours
 
-  const ranges = combineOpeningRangesForDate(
+  const ranges = bookableRangesForDate(
     startDate,
     baseHours,
     room.openingHours ?? null,
@@ -124,7 +124,7 @@ function roomRentLines(
         BACKSTAGE_ROOM_IDS.has(r.crescatRoomId) &&
         selectedIds.has(r.crescatRoomId),
     )
-    const cheapest = backstageRooms.toSorted(
+    const cheapest = backstageRooms.sort(
       (a, b) => (a.pricePerHour ?? 0) - (b.pricePerHour ?? 0),
     )[0]
     if (cheapest) freeBackstageRoomId = cheapest.crescatRoomId
