@@ -18,13 +18,13 @@ Scheduled workflows run from the repository's default branch, currently `develop
 
 From the repository root, preview with:
 
-    mise run secrets:exec -- npm --workspace @samfunnet/web run events:import:ticketco -- --dry-run
+    mise run secrets:exec -- pnpm --filter @samfunnet/web run events:import:ticketco --dry-run
 
 Dry-run performs source and model requests and reads Sanity, but writes no events, images, Slack notifications, or scheduler state. The report distinguishes discovered, skipped, validated imports, and failures. A validated dry-run entry is counted under `imported` but is not persisted.
 
 Run an actual import with:
 
-    mise run secrets:exec -- npm --workspace @samfunnet/web run events:import:ticketco
+    mise run secrets:exec -- pnpm --filter @samfunnet/web run events:import:ticketco
 
 `--force` bypasses the 72-hour due check while preserving deduplication and the concurrency lease. Both flags are available on the GitHub manual workflow, which defaults to dry-run.
 
@@ -40,13 +40,13 @@ Public form submissions and new TicketCo imports attempt an immediate notificati
 
 Run the sweep with:
 
-    mise run secrets:exec -- npm --workspace @samfunnet/web run events:sync:pending-slack
+    mise run secrets:exec -- pnpm --filter @samfunnet/web run events:sync:pending-slack
 
 Separate `pendingSlackDelivery` receipt documents prevent ordinary duplicates without editing arrangement revisions. Published and draft versions share one receipt. A revision-checked `claimedAt` is committed before posting, so concurrent senders cannot both send. Delivery is at most once: the claim is released only when Slack responds with an error status. A timeout, network failure or crash after claiming keeps the claim, so that request is never announced rather than risking a duplicate; unset `claimedAt` on its receipt to retry it. Re-entering pending after a prior successful notification does not resend the request.
 
 ## Verification
 
-Run `npm run test`, `npm run sanity:typegen`, `npm run route-typegen`, `npm run typecheck`, `npm run format:check`, `npm run lint`, and `npm run build` through `mise exec --`. Importer tests cover URL variants, existing editorial documents, dry-run writes, overnight room overlaps, hidden/ambiguous calendar titles, required times, and the 72-hour boundary. Slack tests cover safe text rendering, Studio links, delivered receipts, and retry after failure.
+Run `pnpm run test`, `pnpm run sanity:typegen`, `pnpm run route-typegen`, `pnpm run typecheck`, `pnpm run format:check`, `pnpm run lint`, and `pnpm run build` through `mise exec --`. Importer tests cover URL variants, existing editorial documents, dry-run writes, overnight room overlaps, hidden/ambiguous calendar titles, required times, and the 72-hour boundary. Slack tests cover safe text rendering, Studio links, delivered receipts, and retry after failure.
 
 Door opening and closing are mandatory for each dated submission row and in the Studio date schema. Blank optional rows remain ignored. Existing records are not migrated; editors must fill missing times before publishing edited records.
 

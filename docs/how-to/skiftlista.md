@@ -70,7 +70,7 @@ Run Personal with its dev seed, which creates the bars, fake volunteers and
 weeks (`scripts/dev/bootstrap.py` in kvarteret-personal), then start the website
 against it:
 
-    PERSONAL_APP_BASE_URL=http://localhost:8001 npm --workspace @samfunnet/web run dev
+    PERSONAL_APP_BASE_URL=http://localhost:8001 pnpm --filter @samfunnet/web run dev
 
 Log in on Personal's `/login` with the dev user it prints, and open
 `http://localhost:3187/nb/skiftlista`.

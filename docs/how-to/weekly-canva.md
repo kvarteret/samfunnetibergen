@@ -43,7 +43,7 @@ Store `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET`, and `CANVA_TOKEN_ENCRYPTION_KEY`
 
 With these values available to the explicit production secret runner, run from the application checkout:
 
-    mise run secrets:exec -- npm --workspace @samfunnet/web run canva:connect
+    mise run secrets:exec -- pnpm --filter @samfunnet/web run canva:connect
 
 The helper listens only on loopback port 8789 for up to ten minutes and prints a Canva consent URL. Open it using the individual account and approve the requested scopes. The helper verifies the callback's state and PKCE proof, exchanges the code, then stores encrypted tokens in Sanity. The browser displays `Canva connected. You can close this tab.` No token is printed.
 
@@ -53,11 +53,11 @@ Canva refresh tokens are single-use. The job saves the replacement immediately u
 
 Run the next-week copy preview:
 
-    mise run secrets:exec -- npm --workspace @samfunnet/web run events:weekly:canva -- --dry-run
+    mise run secrets:exec -- pnpm --filter @samfunnet/web run events:weekly:canva --dry-run
 
 Or select an explicit Monday:
 
-    mise run secrets:exec -- npm --workspace @samfunnet/web run events:weekly:canva -- --dry-run --week 2026-10-12
+    mise run secrets:exec -- pnpm --filter @samfunnet/web run events:weekly:canva --dry-run --week 2026-10-12
 
 A dry run reads the public events API and calls Luna. When the Azure deployment is `skonk`, it records the generation in PostHog as `$ai_generation`; other deployments are not tracked. It creates no designs, rotates no Canva tokens, writes no receipt and sends no Slack message. Timed API timestamps are converted to Europe/Oslo; date-only schedules explicitly show Tid ikke oppgitt; failed copy validation does not silently truncate or omit events.
 
@@ -71,8 +71,8 @@ A Canva request that creates a job is never retried automatically. If Canva acce
 
 Local checks:
 
-    mise exec -- npm run test:web -- src/features/weekly-canva src/features/events/integrations/ticketco
-    mise exec -- npm run typecheck
+    mise exec -- pnpm run test:web src/features/weekly-canva src/features/events/integrations/ticketco
+    mise exec -- pnpm run typecheck
 
 The approved week 42 draft covers 12–18 October 2026. Editors review future generated posts before publishing them to Instagram.
 

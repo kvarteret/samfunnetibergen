@@ -65,7 +65,7 @@ describe("fields.ts contract vs saved fixtures", () => {
       fieldDiffs,
       [
         "Drift detected in the standard form fixture.",
-        "Run `npm run crescat:introspect -- --diff studentersamfunnet-i-bergen-bookingskjema-standard`",
+        "Run `pnpm run crescat:introspect --diff studentersamfunnet-i-bergen-bookingskjema-standard`",
         "and update src/lib/integrations/crescat/fields.ts to match.",
         ...fieldDiffs,
       ].join("\n"),

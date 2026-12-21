@@ -86,14 +86,14 @@ question and answer are only in `MimeFeedback`.
 ## Evals
 
 `evals/cases.json` holds questions with a pinned date and what a good answer
-must mention (and which tool it should use). `npm run eval:mime` runs them
+must mention (and which tool it should use). `pnpm run eval:mime` runs them
 against live Sanity and Azure with the same model and tools as Slack, using
 the credentials in `.dev.vars`:
 
 ```bash
 set -a; source apps/mime/.dev.vars; set +a
-npm run eval:mime
-EVAL_VERBOSE=1 npm run eval:mime -- today-events
+pnpm run eval:mime
+EVAL_VERBOSE=1 pnpm run eval:mime today-events
 ```
 
 Plan tools run in evals too, but plans are only captured, never run, so a
@@ -125,9 +125,9 @@ Copy `.dev.vars.example` to `.dev.vars` and fill it in, including
 `MIME_TEST_USER` (your Slack member ID). Then:
 
 ```bash
-npm run dev:mime
-npm run ask:mime -- "arrangement i dag?"
-npm run ask:mime -- "og i morgen?" --thread 1793797242.903499
+pnpm run dev:mime
+pnpm run ask:mime "arrangement i dag?"
+pnpm run ask:mime "og i morgen?" --thread 1793797242.903499
 ```
 
 `ask:mime` signs an `app_mention` the way Slack does and sends it to the
@@ -136,7 +136,7 @@ local Worker, so no tunnel or Slack app settings are needed. Without
 is posted to Slack with the bot token in `.dev.vars`, so set
 `MIME_TEST_CHANNEL` to a private test channel (and add it to
 `ALLOWED_CHANNELS`) to keep tests out of #nettside. Real mentions and button
-clicks still go to the deployed Worker; for answers alone, `npm run eval:mime`
+clicks still go to the deployed Worker; for answers alone, `pnpm run eval:mime`
 needs no Slack at all.
 
 ## Deploy
@@ -165,8 +165,8 @@ summary prints it) and invite Mime to the channel in `ALLOWED_CHANNELS`
 ## Tests
 
 ```bash
-npm run test:mime
-npm run typecheck:mime
+pnpm run test:mime
+pnpm run typecheck:mime
 ```
 
 ## Names that stay Skonk
@@ -223,5 +223,5 @@ The endpoint is configured in the Context app (Dashboard), not here:
   ```
 
 Context reads the schema deployed to Sanity, not the Studio source. Deploy it
-again (`npx sanity schema deploy` in `apps/studio`, or *Release Studio* with
+again (`pnpm exec sanity schema deploy` in `apps/studio`, or *Release Studio* with
 `register_external`) after schema changes, or the model sees stale fields.

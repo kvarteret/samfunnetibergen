@@ -1,11 +1,11 @@
 // Ask a locally running Mime a question in Slack, without a tunnel and
 // without touching the Slack app's settings: this signs an app_mention the
-// way Slack does and posts it to `npm run dev:mime`. The answer is posted to
+// way Slack does and posts it to `pnpm run dev:mime`. The answer is posted to
 // Slack by the bot token in .dev.vars, so it shows up in the channel.
 //
-//   npm run dev:mime                                    (terminal 1)
-//   npm run ask:mime -- "arrangement i dag?"            (terminal 2: new thread)
-//   npm run ask:mime -- "og i morgen?" --thread 1793797242.903499
+//   pnpm run dev:mime                                    (terminal 1)
+//   pnpm run ask:mime "arrangement i dag?"            (terminal 2: new thread)
+//   pnpm run ask:mime "og i morgen?" --thread 1793797242.903499
 //
 // Needs in .dev.vars: SLACK_BOT_TOKEN, SLACK_SIGNING_SECRET, ALLOWED_CHANNELS,
 // and MIME_TEST_USER (your Slack member ID: profile → ⋮ → Copy member ID).
@@ -45,7 +45,7 @@ function fail(message: string): never {
   process.exit(1)
 }
 
-if (!question) fail('Usage: npm run ask:mime -- "spørsmål" [--thread <ts>]')
+if (!question) fail('Usage: pnpm run ask:mime "spørsmål" [--thread <ts>]')
 if (!channel) fail("Set MIME_TEST_CHANNEL or ALLOWED_CHANNELS in .dev.vars.")
 if (!user)
   fail("Set MIME_TEST_USER (your Slack member ID) in apps/mime/.dev.vars.")
@@ -107,7 +107,7 @@ const response = await fetch(`http://localhost:${port}/slack/events`, {
     "x-slack-signature": signature,
   },
   body,
-}).catch(() => fail(`Nothing on localhost:${port}. Start npm run dev:mime.`))
+}).catch(() => fail(`Nothing on localhost:${port}. Start pnpm run dev:mime.`))
 if (!response.ok) fail(`Local Mime answered ${response.status}.`)
 
 console.log(`Sent. Mime answers in the thread:`)

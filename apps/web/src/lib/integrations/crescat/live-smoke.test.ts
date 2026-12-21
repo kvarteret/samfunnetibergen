@@ -7,7 +7,7 @@
  * Sets as many fields as possible per form to exercise full payload shapes.
  *
  * Usage:
- *   CRESCAT_LIVE_TEST=1 npx vitest run src/lib/integrations/crescat/live-smoke.test.ts
+ *   CRESCAT_LIVE_TEST=1 pnpm exec vitest run src/lib/integrations/crescat/live-smoke.test.ts
  */
 
 import { describe, expect, test } from "vitest"

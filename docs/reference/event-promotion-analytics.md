@@ -47,7 +47,7 @@ first time. A person's first day is searched from the start of impression
 tracking, not the selected period, so returning people never count as new.
 New reach falling towards zero means the campaign mostly repeats an audience.
 
-`npm run events:backfill:placements -- --slug <slug>` estimates placements for
+`pnpm run events:backfill:placements --slug <slug>` estimates placements for
 an event's promotion periods that ended before impressions were tracked. It
 assumes every front-page session in the period saw the event fremhevet and every
 view of its page came from that placement, and captures matching

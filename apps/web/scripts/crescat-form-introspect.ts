@@ -6,23 +6,23 @@
  * changes a form or its rooms.
  *
  * Usage:
- *   npm run crescat:introspect -- <slug>
+ *   pnpm run crescat:introspect <slug>
  *       Print a form's normalized template as JSON.
  *
- *   npm run crescat:introspect -- --save <slug>
+ *   pnpm run crescat:introspect --save <slug>
  *       Write a normalized fixture file to __fixtures__/forms/<slug>.json.
  *
- *   npm run crescat:introspect -- --diff <slug>
+ *   pnpm run crescat:introspect --diff <slug>
  *       Compare the live form template against our fields.ts registry.
  *       Print drift lines and exit 1 when differences exist.
  *
- *   npm run crescat:introspect -- --save-all
+ *   pnpm run crescat:introspect --save-all
  *       Refresh all known slug fixtures in one pass.
  *
- *   npm run crescat:introspect -- --rooms <calendarSlug>
+ *   pnpm run crescat:introspect --rooms <calendarSlug>
  *       Print a calendar's /resources (bookable room id→name list) as JSON.
  *
- *   npm run crescat:introspect -- --rooms-coverage
+ *   pnpm run crescat:introspect --rooms-coverage
  *       For every calendar, list Crescat rooms and Sanity coverage.
  */
 
@@ -205,8 +205,8 @@ async function runCoverage(): Promise<void> {
 const USAGE = `crescat:introspect — inspect Crescat form/room state
 
 USAGE
-  npm run crescat:introspect -- <slug>
-  npm run crescat:introspect -- [mode] [arg…]
+  pnpm run crescat:introspect <slug>
+  pnpm run crescat:introspect [mode] [arg…]
 
 MODES
   <slug>                   Print normalized form template as JSON.
@@ -240,16 +240,16 @@ MODES
   --help, -h               Print this help.
 
 EXAMPLES
-  npm run crescat:introspect -- studentersamfunnet-i-bergen-bookingskjema-standard
-  npm run crescat:introspect -- --diff studentersamfunnet-i-bergen-bookingskjema-standard
-  npm run crescat:introspect -- --rooms studentersamfunnet-i-bergen-bookingkalender-privat
-  npm run crescat:introspect -- --save-all
-  npm run crescat:introspect -- --rooms-coverage
+  pnpm run crescat:introspect studentersamfunnet-i-bergen-bookingskjema-standard
+  pnpm run crescat:introspect --diff studentersamfunnet-i-bergen-bookingskjema-standard
+  pnpm run crescat:introspect --rooms studentersamfunnet-i-bergen-bookingkalender-privat
+  pnpm run crescat:introspect --save-all
+  pnpm run crescat:introspect --rooms-coverage
 
   # Install shell autocomplete:
-  source <(npm run crescat:introspect --silent -- --completion bash)   # bash
-  source <(npm run crescat:introspect --silent -- --completion zsh)    # zsh
-  npm run crescat:introspect --silent -- --completion fish | source    # fish
+  source <(pnpm run crescat:introspect --silent -- --completion bash)   # bash
+  source <(pnpm run crescat:introspect --silent -- --completion zsh)    # zsh
+  pnpm run crescat:introspect --silent -- --completion fish | source    # fish
 `
 
 function printHelp(): void {
@@ -272,7 +272,7 @@ function printCompletion(shell: string): void {
 }
 
 const BASH_COMPLETION = `# Crescat introspection autocomplete for bash.
-# Usage: source <(npm run crescat:introspect --silent -- --completion bash)
+# Usage: source <(pnpm run crescat:introspect --silent -- --completion bash)
 _crescat_introspect() {
   local cur prev words cword
   _init_completion -s || return
@@ -290,11 +290,11 @@ _crescat_introspect() {
     esac
   fi
 }
-complete -F _crescat_introspect npm run crescat:introspect --
+complete -F _crescat_introspect pnpm run crescat:introspect --
 `
 
 const ZSH_COMPLETION = `# Crescat introspection autocomplete for zsh.
-# Usage: source <(npm run crescat:introspect --silent -- --completion zsh)
+# Usage: source <(pnpm run crescat:introspect --silent -- --completion zsh)
 # _crescat_introspect() {
   local -a modes slugs calendars
   modes=("--diff" "--save" "--save-all" "--rooms" "--rooms-coverage" "--completion" "--help" "-h")
@@ -321,11 +321,11 @@ const ZSH_COMPLETION = `# Crescat introspection autocomplete for zsh.
       ;;
   esac
 }
-compdef _crescat_introspect 'npm run crescat:introspect'
+compdef _crescat_introspect 'pnpm run crescat:introspect'
 `
 
 const FISH_COMPLETION = `# Crescat introspection autocomplete for fish.
-# Usage: npm run crescat:introspect --silent -- --completion fish | source
+# Usage: pnpm run crescat:introspect --silent -- --completion fish | source
 function _crescat_slugs
   echo ${KNOWN_SLUGS.join(" ")}
 end

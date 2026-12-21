@@ -9,9 +9,9 @@
  *   CRESCAT_XSRF        XSRF-TOKEN cookie value (URL-encoded)
  *
  * Usage:
- *   npm run crescat:cleanup             List [SLETT MEG] entries
- *   npm run crescat:cleanup -- <ids>    Delete specific IDs
- *   npm run crescat:cleanup -- --all    Delete ALL [SLETT MEG] entries
+ *   pnpm run crescat:cleanup             List [SLETT MEG] entries
+ *   pnpm run crescat:cleanup <ids>    Delete specific IDs
+ *   pnpm run crescat:cleanup --all    Delete ALL [SLETT MEG] entries
  */
 
 const BASE_URL = "https://app.crescat.io"
@@ -118,9 +118,9 @@ async function main(): Promise<void> {
 
   if (args.includes("--help") || args.includes("-h")) {
     process.stdout.write(`USAGE
-  npm run crescat:cleanup                 List [SLETT MEG] pending entries
-  npm run crescat:cleanup -- <ids...>     Delete specific IDs
-  npm run crescat:cleanup -- --all        Delete ALL [SLETT MEG] pending entries
+  pnpm run crescat:cleanup                 List [SLETT MEG] pending entries
+  pnpm run crescat:cleanup <ids...>     Delete specific IDs
+  pnpm run crescat:cleanup --all        Delete ALL [SLETT MEG] pending entries
 
 Requires CRESCAT_TOKEN + CRESCAT_SESSION + CRESCAT_XSRF env vars.\n`)
     return
@@ -192,7 +192,7 @@ Requires CRESCAT_TOKEN + CRESCAT_SESSION + CRESCAT_XSRF env vars.\n`)
     )
   }
   process.stdout.write(
-    `\nRun 'npm run crescat:cleanup -- --all' to delete them all.\n`,
+    `\nRun 'pnpm run crescat:cleanup --all' to delete them all.\n`,
   )
 }
 
