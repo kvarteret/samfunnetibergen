@@ -3,7 +3,6 @@ import createMiddleware from "next-intl/middleware"
 
 import { routing } from "./i18n/routing"
 import { localeFromAcceptLanguage } from "./lib/browser-locale"
-import { SINGLE_SCREEN, singleScreenRedirect } from "./lib/single-screen"
 
 const intlMiddleware = createMiddleware(routing)
 
@@ -31,16 +30,6 @@ export default function proxy(request: NextRequest) {
     const localizedUrl = request.nextUrl.clone()
     localizedUrl.pathname = `/${locale}${pathname === "/" ? "" : pathname}`
     return NextResponse.redirect(localizedUrl)
-  }
-
-  if (SINGLE_SCREEN) {
-    const target = singleScreenRedirect(pathname)
-    if (target) {
-      const homeUrl = request.nextUrl.clone()
-      homeUrl.pathname = target
-      homeUrl.search = ""
-      return NextResponse.redirect(homeUrl, 307)
-    }
   }
 
   return intlMiddleware(request)
