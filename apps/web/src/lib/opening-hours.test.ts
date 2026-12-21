@@ -11,6 +11,7 @@ import {
   openingHoursDaySummaries,
   openingHoursStatusAt,
   openingRangesForDate,
+  roomOperatingHours,
   slotRangesForDate,
 } from "./opening-hours"
 
@@ -131,6 +132,24 @@ describe("bookableRangesForDate", () => {
         ["01:00", "03:00"],
       ],
     )
+  })
+
+  test("blocks operating hours in any selected room regardless of order", () => {
+    const rooms = [
+      { openingHours: rows(["14:00", "16:00"]) },
+      {},
+      { openingHours: BAR },
+    ]
+    for (const selection of [rooms, [...rooms].reverse()]) {
+      const hours = roomOperatingHours(selection)
+      expect(format(bookableRangesForDate("2026-08-13", HOUSE, hours))).toEqual(
+        [
+          ["12:00", "14:00"],
+          ["16:00", "20:00"],
+          ["01:00", "03:00"],
+        ],
+      )
+    }
   })
 
   test("blocks the morning after the room ran past midnight", () => {

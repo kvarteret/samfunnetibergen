@@ -378,6 +378,14 @@ export function combineOpeningRangesForDate(
   return mergeRanges(intersections)
 }
 
+/** Any selected room in operation blocks the shared booking slot. */
+export function roomOperatingHours(
+  rooms: ReadonlyArray<{ openingHours?: OpeningHours | null }>,
+): OpeningHours | null {
+  const rows = rooms.flatMap(room => room.openingHours?.rows ?? [])
+  return rows.length ? { rows } : null
+}
+
 function subtractRanges(ranges: SlotRange[], cuts: SlotRange[]): SlotRange[] {
   return cuts.reduce(
     (remaining, cut) =>

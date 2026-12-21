@@ -41,6 +41,7 @@ import {
 import {
   hasOpeningHoursRows,
   isSlotAllowedForCombinedHours,
+  roomOperatingHours,
 } from "@/lib/opening-hours"
 import { isOptionalE164PhoneNumber } from "@/lib/phone-number"
 import { getPostHogClient } from "@/lib/posthog-server"
@@ -184,12 +185,12 @@ async function isAllowedByOpeningHours(
   ])
   // A Crescat-only room (not in Sanity) has no room-specific hours; validate it
   // against the house hours alone rather than rejecting it.
-  const room = rooms.find(candidate =>
+  const selectedRooms = rooms.filter(candidate =>
     payload.roomIds.includes(candidate.crescatRoomId),
   )
 
   const baseHours = houseHours?.bookableHours ?? null
-  const roomHours = room?.openingHours ?? null
+  const roomHours = roomOperatingHours(selectedRooms)
   const hasConfiguredHours =
     hasOpeningHoursRows(baseHours) || hasOpeningHoursRows(roomHours)
   if (!hasConfiguredHours) return true

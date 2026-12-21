@@ -28,6 +28,7 @@ import {
   isoDate,
   isSlotAllowedForCombinedHours,
   type OpeningHours,
+  roomOperatingHours,
   type VacationMode,
 } from "@/lib/opening-hours"
 import { requestExceptionFeedback } from "@/lib/posthog/exception-feedback"
@@ -298,7 +299,7 @@ export function BookingForm({
   }, [bookerType, availabilityStart, availabilityEnd])
 
   const selectedRoomIds = values.selectedRoomIds
-  const primaryRoom = selectedRooms[0]
+  const roomHours = roomOperatingHours(selectedRooms)
 
   const roomOccupancy = new Map<number, string[]>()
   if (values.startDate && values.startTime && values.endTime) {
@@ -337,8 +338,7 @@ export function BookingForm({
 
   const slotWithinHours = (() => {
     const hasConfiguredHours =
-      hasOpeningHoursRows(bookableHours) ||
-      hasOpeningHoursRows(primaryRoom?.openingHours ?? null)
+      hasOpeningHoursRows(bookableHours) || hasOpeningHoursRows(roomHours)
     if (
       !hasConfiguredHours ||
       !values.startDate ||
@@ -352,7 +352,7 @@ export function BookingForm({
       values.startTime,
       durationHoursBetween(values.startTime, values.endTime),
       bookableHours,
-      primaryRoom?.openingHours ?? null,
+      roomHours,
       closedDates,
       vacationMode,
     )
@@ -488,7 +488,7 @@ export function BookingForm({
                 eventNameError={errorFor(fieldIds.eventName)}
                 eventNameId={fieldIds.eventName}
                 openingHours={bookableHours}
-                roomOpeningHours={primaryRoom?.openingHours ?? null}
+                roomOpeningHours={roomHours}
                 vacationMode={vacationMode}
               />
               <BookingFormTicketSection
