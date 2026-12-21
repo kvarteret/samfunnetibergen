@@ -38,6 +38,7 @@ import {
   type ClosedDate,
   isoDate,
   type OpeningHours,
+  roomOperatingHours,
   type VacationMode,
 } from "@/lib/opening-hours"
 import { cn } from "@/lib/utils"
@@ -116,7 +117,7 @@ export function BookingFormScheduleSection({
           bookerType: BookerType
         }) => {
           const selectedRoomIdSet = new Set(selectedRoomIds)
-          const firstRoom = rooms.find(room =>
+          const selectedRooms = rooms.filter(room =>
             selectedRoomIdSet.has(room.crescatRoomId),
           )
           const toggleRoom = (roomId: number) => {
@@ -170,7 +171,7 @@ export function BookingFormScheduleSection({
                     form.setFieldValue("estimatedEndTimes", [])
                   }}
                   openingHours={openingHours}
-                  roomOpeningHours={firstRoom?.openingHours ?? null}
+                  roomOpeningHours={roomOperatingHours(selectedRooms)}
                   startDate={startDate}
                   startTime={startTime}
                   timingWarning={
