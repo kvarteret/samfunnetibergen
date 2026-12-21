@@ -21,7 +21,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 const RECORDED = /fingerprint=([0-9a-f]{32})/
 
 function wrangler(...args) {
-  return execFileSync("npx", ["--no-install", "wrangler", ...args], {
+  return execFileSync("pnpm", ["exec", "wrangler", ...args], {
     cwd: ROOT,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],

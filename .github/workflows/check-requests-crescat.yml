@@ -28,11 +28,12 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24.16.0
-          cache: npm
-      - run: npm ci
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --prefer-offline
       - name: Load /nettside configuration from Infisical
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with:
@@ -50,4 +51,4 @@ jobs:
         run: |
           args=(--verbose)
           if [[ "$DRY_RUN" == "true" ]]; then args+=(--dry-run); fi
-          npm --workspace @samfunnet/web run events:check:crescat -- "${args[@]}"
+          pnpm --filter @samfunnet/web run events:check:crescat "${args[@]}"

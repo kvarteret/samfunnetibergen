@@ -1,4 +1,4 @@
-# Copy to .dev.vars (gitignored) for `npm run dev:mime`. Use a test Slack app.
+# Copy to .dev.vars (gitignored) for `pnpm run dev:mime`. Use a test Slack app.
 ALLOWED_CHANNELS=C0123456789
 SLACK_BOT_TOKEN=xoxb-...
 SLACK_SIGNING_SECRET=...
@@ -21,7 +21,7 @@ AZURE_OPENAI_API_KEY=...
 # Optional: PostHog LLM analytics (the website's phc_ key); content only with POSTHOG_CONTENT=on.
 # POSTHOG_PROJECT_TOKEN=phc_...
 # WEB_SEARCH=off
-# For npm run ask:mime: your Slack member ID, and optionally a private test channel
+# For pnpm run ask:mime: your Slack member ID, and optionally a private test channel
 # (add it to ALLOWED_CHANNELS too).
 # MIME_TEST_USER=U0123456789
 # MIME_TEST_CHANNEL=C0123456789

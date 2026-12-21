@@ -15,8 +15,8 @@ the same page and keeps no history.
 ## Local development
 
 ```bash
-npm run dev:party
-NEXT_PUBLIC_PARTY_HOST=localhost:1999 npm run dev:web
+pnpm run dev:party
+NEXT_PUBLIC_PARTY_HOST=localhost:1999 pnpm run dev:web
 ```
 
 ## Deploy
@@ -26,7 +26,7 @@ deploys the Worker together with the website, but only when the Worker that
 would run actually changes. `scripts/fingerprint.mjs` hashes the bundle
 wrangler would upload together with `wrangler.jsonc`, and every deploy records
 that fingerprint in the version message. The release compares it with the live
-version's (`npm --workspace @samfunnet/party run deploy:check`). So website
+version's (`pnpm --filter @samfunnet/party run deploy:check`). So website
 changes, dependency bumps that do not reach the Worker bundle, tests, docs and
 comments never redeploy it. A live version without a fingerprint, such as one
 deployed with plain `wrangler deploy`, is redeployed once.
@@ -46,8 +46,8 @@ To deploy by hand, for example to hotfix the Worker alone (this records the
 fingerprint too):
 
 ```bash
-npx wrangler login
-npm --workspace @samfunnet/party run deploy
+pnpm --filter @samfunnet/party exec wrangler login
+pnpm --filter @samfunnet/party run deploy
 ```
 
 ## Central infoskjerm controls

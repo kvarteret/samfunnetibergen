@@ -9,8 +9,8 @@ import { getOsloDateString } from "@/lib/sanity/fetch/shared"
 const USAGE = `events:audit:broadcast — check Broadcast source-data completeness
 
 USAGE
-  npm run events:audit:broadcast -- --report-only
-  npm run events:audit:broadcast
+  pnpm run events:audit:broadcast --report-only
+  pnpm run events:audit:broadcast
 
 The report-only mode always exits successfully while editors repair incomplete
 records. Release-gate mode exits 1 when a ticketed occurrence is not ready.`

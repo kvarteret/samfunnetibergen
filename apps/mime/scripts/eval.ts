@@ -1,10 +1,10 @@
 // Runs Mime's model and read tools against evals/cases.json, with each case's
 // date pinned, and checks the answers. Uses live Sanity and Azure: run with
-// the .dev.vars credentials, e.g. `npm run eval:mime` from the repo root.
+// the .dev.vars credentials, e.g. `pnpm run eval:mime` from the repo root.
 //
-//   npm run eval:mime                 all cases
-//   npm run eval:mime -- today-events one case
-//   EVAL_VERBOSE=1 npm run eval:mime   print every answer
+//   pnpm run eval:mime                 all cases
+//   pnpm run eval:mime today-events one case
+//   EVAL_VERBOSE=1 pnpm run eval:mime   print every answer
 
 import { readFileSync } from "node:fs"
 import { generateText, stepCountIs } from "ai"

@@ -10,7 +10,9 @@ on:
       - develop
     paths:
       - apps/mime/**
-      - package-lock.json
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
       - .github/workflows/deploy-mime.yml
   workflow_dispatch:
     inputs:
@@ -40,20 +42,21 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.sha }}
 
+      - uses: pnpm/action-setup@v4
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24.16.0
-          cache: npm
+          cache: pnpm
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: Typecheck
-        run: npm run typecheck:mime
+        run: pnpm run typecheck:mime
 
       - name: Tests
-        run: npm run test:mime
+        run: pnpm run test:mime
 
       # The identity is Mime's own (github-mime-deploy), bound to this
       # workflow file, so the website release identity never reads /mime.
@@ -100,7 +103,7 @@ jobs:
         run: |
           set -euo pipefail
           sha="$(git rev-parse --short HEAD)"
-          npx --no-install wrangler deploy --message "mime ${sha}" | tee "$RUNNER_TEMP/deploy.log"
+          pnpm exec wrangler deploy --message "mime ${sha}" | tee "$RUNNER_TEMP/deploy.log"
           url="$(grep -Eo 'https://mime\.[a-z0-9-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -1 || true)"
           echo "url=${url}" >> "$GITHUB_OUTPUT"
 
@@ -132,7 +135,7 @@ jobs:
             --arg AZURE_OPENAI_ENDPOINT "$AZURE_OPENAI_ENDPOINT" \
             --arg AZURE_OPENAI_API_KEY "$AZURE_OPENAI_API_KEY" \
             '$ARGS.named | with_entries(select(.value != ""))' |
-            npx --no-install wrangler secret bulk
+            pnpm exec wrangler secret bulk
 
       - name: Health check
         shell: bash

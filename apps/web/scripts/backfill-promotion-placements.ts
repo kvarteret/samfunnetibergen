@@ -8,8 +8,8 @@ import { apiVersion, dataset, projectId } from "@/lib/sanity/env"
 const USAGE = `events:backfill:placements — estimate fremhevet placements before tracking
 
 USAGE
-  npm run events:backfill:placements -- --slug <slug>          dry run
-  npm run events:backfill:placements -- --slug <slug> --send   capture to PostHog
+  pnpm run events:backfill:placements --slug <slug>          dry run
+  pnpm run events:backfill:placements --slug <slug> --send   capture to PostHog
 
 Placement impressions were first recorded on ${PLACEMENT_TRACKING_START}. For an
 event's promotion periods that ended before then, this assumes:
