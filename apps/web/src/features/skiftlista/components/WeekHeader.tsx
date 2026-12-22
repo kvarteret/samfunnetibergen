@@ -39,6 +39,7 @@ export async function WeekHeader({
       <nav aria-label={t("groups")} className="flex flex-wrap gap-2">
         {groups.map(g => (
           <Link
+            prefetch={false}
             key={g.group_id}
             href={href(g.group_id, week.week_start)}
             aria-current={g.group_id === group.group_id ? "page" : undefined}
@@ -72,6 +73,7 @@ export async function WeekHeader({
         </div>
         <div className="flex gap-2">
           <Link
+            prefetch={false}
             href={href(group.group_id, addDays(week.week_start, -7))}
             aria-label={t("previousWeek")}
             className={selectionControlVariants({
@@ -82,6 +84,7 @@ export async function WeekHeader({
             <ChevronLeft aria-hidden="true" className="size-5" />
           </Link>
           <Link
+            prefetch={false}
             href={href(group.group_id, addDays(week.week_start, 7))}
             aria-label={t("nextWeek")}
             className={selectionControlVariants({

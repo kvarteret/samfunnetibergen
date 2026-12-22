@@ -7,6 +7,7 @@ import { SkiftlistaNotice } from "@/features/skiftlista/components/SkiftlistaNot
 import { WeekHeader } from "@/features/skiftlista/components/WeekHeader"
 import { parseWeek, summarize } from "@/features/skiftlista/domain/board"
 import { loadBoard } from "@/features/skiftlista/server/board"
+import { boardSessionKey } from "@/features/skiftlista/server/personal"
 import { activateRequestLocale, resolvePageLocale } from "@/lib/app-locale"
 import { getOsloDateString } from "@/lib/sanity/fetch/shared"
 
@@ -51,7 +52,6 @@ export default async function SkiftlistaPage({
     groupId: Number.isInteger(groupId) && groupId > 0 ? groupId : null,
     lastUsed: Number.isInteger(lastUsed) && lastUsed > 0 ? lastUsed : null,
     week: parseWeek(search.uke, today),
-    withSuggestions: first(search.forslag) === "1",
   })
 
   if (load.status !== "ready") return <SkiftlistaNotice kind={load.status} />
@@ -68,12 +68,12 @@ export default async function SkiftlistaPage({
       />
       <Board
         // Another week or bar starts afresh: a place or person chosen here must not follow along.
-        key={`${load.week.group_id}-${load.week.week_start}`}
+        key={`${await boardSessionKey()}-${load.week.group_id}-${load.week.week_start}`}
         pool={load.pool}
-        hints={load.hints}
+        suggestionRequest={load.suggestionRequest}
         now={Date.now()}
-        suggestions={load.suggestions}
-        suggestionsFailed={load.suggestionsFailed}
+        initiallyShown={first(search.forslag) === "1"}
+        rememberBar={lastUsed !== load.week.group_id}
         today={today}
         week={load.week}
       />

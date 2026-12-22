@@ -25,12 +25,7 @@ export type BoardLoad =
       group: ShiftGroup
       week: BoardWeek
       pool: PoolMember[]
-      // Shown on the board after "Lag forslag".
-      suggestions: Suggestion[] | null
-      // Asked for, but Personal didn't answer.
-      suggestionsFailed: boolean
-      // Always read: the pool puts the engine's choice for a place first.
-      hints: Suggestion[]
+      suggestionRequest: Promise<Suggestion[] | null>
     }
 
 function failure(code: string): BoardLoad {
@@ -39,22 +34,23 @@ function failure(code: string): BoardLoad {
   return { status: "unavailable" }
 }
 
-/**
- * Everything the board needs for one bar and week, read as the logged-in
- * leader. The engine's suggestions are always read, so the pool can put its
- * choice for a place first, since it plans the whole week at once; they are
- * shown on the board only when the leader pressed "Lag forslag".
- */
+// Stream this read separately. Only the current board consumes its result.
+async function readSuggestions(base: string) {
+  const result = await callShifts(
+    `${base}/suggestions`,
+    z.array(suggestionSchema),
+  )
+  return result.ok ? result.data : null
+}
+
 export async function loadBoard({
   groupId,
   lastUsed,
   week,
-  withSuggestions,
 }: {
   groupId: number | null
   lastUsed: number | null
   week: string
-  withSuggestions: boolean
 }): Promise<BoardLoad> {
   const groups = await callShifts("/groups", z.array(groupSchema))
   if (!groups.ok) return failure(groups.code)
@@ -62,10 +58,10 @@ export async function loadBoard({
   const group = chooseGroup(groups.data, groupId, lastUsed)
   const base = `/groups/${group.group_id}/weeks/${week}`
 
-  const [board, pool, suggestions] = await Promise.all([
+  const suggestionRequest = readSuggestions(base).catch(() => null)
+  const [board, pool] = await Promise.all([
     callShifts(base, weekSchema),
     callShifts(`${base}/pool`, z.array(poolMemberSchema)),
-    callShifts(`${base}/suggestions`, z.array(suggestionSchema)),
   ])
   if (!board.ok) return failure(board.code)
   if (!pool.ok) return failure(pool.code)
@@ -75,8 +71,6 @@ export async function loadBoard({
     group,
     week: board.data,
     pool: pool.data,
-    suggestions: withSuggestions && suggestions.ok ? suggestions.data : null,
-    suggestionsFailed: withSuggestions && !suggestions.ok,
-    hints: suggestions.ok ? suggestions.data : [],
+    suggestionRequest,
   }
 }
