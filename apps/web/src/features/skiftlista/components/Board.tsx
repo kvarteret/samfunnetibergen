@@ -61,6 +61,8 @@ import {
   placeSlots,
   rankByDay,
   rankPool,
+  refreshSelection,
+  type SelectedPlace,
   shiftHas,
   shiftStatus,
   summarize,
@@ -86,7 +88,6 @@ import { xlsx } from "../domain/xlsx"
 import { DayLinkButton } from "./DayLinkButton"
 import { SkjenkerCount } from "./SkjenkerCount"
 
-type Selected = { place: BoardPlace; shift: BoardShift }
 type Failure = {
   code: string
   data: Record<string, unknown>
@@ -145,7 +146,9 @@ export function Board({
   const locale = useLocale()
   const router = useRouter()
   const pathname = usePathname()
-  const [selected, setSelected] = useState<Selected | null>(null)
+  const [selection, setSelected] = useState<SelectedPlace | null>(null)
+  const selected = selection && refreshSelection(week.shifts, selection)
+  if (selected !== selection) setSelected(selected)
   // The person chosen first, when a leader starts from the pool.
   const [chosen, setChosen] = useState<number | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)

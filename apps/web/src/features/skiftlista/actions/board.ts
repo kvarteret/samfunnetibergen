@@ -92,7 +92,7 @@ export async function acceptSuggestions(input: {
   pairs: { placeId: number; volunteerId: number }[]
   version: number
 }): Promise<ActionResult & { placed: number }> {
-  let version: number | null = input.version
+  let version = input.version
   let placed = 0
   for (const pair of input.pairs) {
     if (!positive(pair.placeId) || !positive(pair.volunteerId)) {
@@ -108,8 +108,12 @@ export async function acceptSuggestions(input: {
       },
     )
     if (!answer.ok) return { ...result(answer), placed }
-    version = answer.version
     placed += 1
+    // The save succeeded. Without its version we must refresh before another write.
+    if (answer.version === null) {
+      return { ok: false, code: "week_version_missing", data: {}, placed }
+    }
+    version = answer.version
   }
   return { ok: true, version, placed }
 }

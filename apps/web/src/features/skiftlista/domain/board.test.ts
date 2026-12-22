@@ -19,6 +19,7 @@ import {
   placeSlots,
   rankByDay,
   rankPool,
+  refreshSelection,
   shiftHas,
   shiftStatus,
   skjenkerPlaces,
@@ -545,7 +546,6 @@ describe("placeFit", () => {
       answer: "want",
       notes: [],
       tone: "good",
-      replaces: "Sara H. (syk)",
       missingCourses: [],
     })
   })
@@ -893,4 +893,41 @@ it("omits staffing status for a cancelled Shift", () => {
 it("does not claim full coverage during an uncovered period", () => {
   const partial = { ...WEEK.shifts[1], warnings: WEEK.shifts[2].warnings }
   expect(shiftStatus(partial)).toBeNull()
+})
+
+describe("refreshSelection", () => {
+  const original = shift(4, "Pub", "2026-12-16T18:00:00Z", [
+    ["Ada"],
+    ["Sara (syk)"],
+  ])
+  const selected = { shift: original, place: original.places[1] }
+
+  it("drops a Free Place filled by another Planner", () => {
+    const full = shift(4, "Pub", original.starts_at, [
+      ["Ada"],
+      ["Sara (syk)", "Eva"],
+    ])
+    expect(refreshSelection([full], selected)).toBeNull()
+  })
+
+  it("uses fresh Shift data when the Place is still Free", () => {
+    const updated = shift(4, "Pub", original.starts_at, [["Ada"], [], []])
+    const next = refreshSelection([updated], selected)
+    expect(next?.shift).toBe(updated)
+    expect(next?.place).toBe(updated.places[1])
+  })
+
+  it("drops removed Places and cancelled or missing Shifts", () => {
+    expect(refreshSelection([{ ...original, places: [] }], selected)).toBeNull()
+    expect(
+      refreshSelection([{ ...original, cancelled: true }], selected),
+    ).toBeNull()
+    expect(refreshSelection([], selected)).toBeNull()
+  })
+
+  it("keeps the request list available on a full Shift", () => {
+    const full = shift(4, "Pub", original.starts_at, [["Ada"]])
+    const request = { shift: full, place: full.places[0] }
+    expect(refreshSelection([{ ...full }], request)?.place).toBe(request.place)
+  })
 })

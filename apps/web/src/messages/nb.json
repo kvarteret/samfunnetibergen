@@ -928,7 +928,6 @@
       "selectPlace": "Velg {kind} på {shift}",
       "insert": "Sett inn {name}",
       "insertLabel": "Sett inn {name} som {kind} på {shift}",
-      "replaces": "erstatter {name}",
       "answerOf": "{name}: {answer}",
       "notes": {
         "weekOff": "Fri denne uka",
@@ -1052,6 +1051,7 @@
       "week_published": "Uka er allerede publisert.",
       "week_started": "Uka har startet og kan ikke settes tilbake til utkast.",
       "shift_ended": "Skiftet er over.",
+      "week_version_missing": "Et forslag ble lagret uten nytt versjonsnummer for uka. Sjekk den oppdaterte uka før du fortsetter.",
       "week_changed": "Noen andre endret uka samtidig. Siden er oppdatert, så prøv igjen.",
       "place_kind_not_allowed": "Denne plassen kan ikke endres her.",
       "invalid_input": "Noe i forespørselen var feil.",

@@ -931,7 +931,6 @@
       "selectPlace": "Choose {kind} on {shift}",
       "insert": "Place {name}",
       "insertLabel": "Place {name} as {kind} on {shift}",
-      "replaces": "replaces {name}",
       "answerOf": "{name}: {answer}",
       "notes": {
         "weekOff": "Off this week",
@@ -1055,6 +1054,7 @@
       "week_published": "The week is already published.",
       "week_started": "The week has started and can't go back to draft.",
       "shift_ended": "The shift is over.",
+      "week_version_missing": "A suggestion was saved without a new week version. Check the updated week before continuing.",
       "week_changed": "Someone else changed the week at the same time. The page is updated, so try again.",
       "place_kind_not_allowed": "This place can't be changed here.",
       "invalid_input": "Something in the request was wrong.",
