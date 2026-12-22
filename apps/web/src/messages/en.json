@@ -863,6 +863,21 @@
     "closed": "Closed"
   },
   "Skiftlista": {
+    "phone": {
+      "more": "More options",
+      "plan": "Full planning",
+      "day": "Day view",
+      "back": "Back to shifts",
+      "none": "No shifts",
+      "missing": "Missing coverage",
+      "asking": "Has requests",
+      "full": "Full",
+      "searching": "Finding the next shift day…",
+      "empty": "No upcoming shifts through {date}.",
+      "further": "Search the next four weeks",
+      "unavailable": "Could not load the next shift day. Choose a week manually.",
+      "confirm": "{action}? Week {week} starting {date}. Problems: {problems}. Warnings: {warnings}. Free places: {free}."
+    },
     "metaTitle": "Shift list",
     "topBar": {
       "label": "Kvarteret Personal",

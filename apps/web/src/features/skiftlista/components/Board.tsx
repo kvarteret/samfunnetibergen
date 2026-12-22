@@ -71,6 +71,7 @@ import {
   WEEK_NOTE_MAX_LENGTH,
   warningCounts,
 } from "../domain/board"
+import { dayGrid, nextScheduledDay } from "../domain/phone"
 import {
   type ActionResult,
   type BoardPlace,
@@ -85,6 +86,7 @@ import { weekSheet } from "../domain/weekSheet"
 import { xlsx } from "../domain/xlsx"
 import { DayLinkButton } from "./DayLinkButton"
 import { HelperSearch } from "./HelperSearch"
+import { PhoneDays, usePhone } from "./PhoneDays"
 import { SkjenkerCount } from "./SkjenkerCount"
 
 type Failure = {
@@ -129,7 +131,11 @@ export function Board({
   rememberBar,
   now,
   today,
+  requestedDay,
+  explicitWeek,
 }: {
+  requestedDay?: string
+  explicitWeek: boolean
   week: BoardWeek
   pool: PoolMember[]
   suggestionRequest: Promise<Suggestion[] | null>
@@ -176,7 +182,6 @@ export function Board({
   const result =
     proposal?.request === suggestionRequest ? proposal.data : undefined
   const hints = result ?? []
-  const suggestions = shown ? (result ?? null) : null
   const [selection, setSelected] = useState<SelectedPlace | null>(null)
   const selected = selection && refreshSelection(week.shifts, selection)
   if (selected !== selection) setSelected(selected)
@@ -243,7 +248,59 @@ export function Board({
     URL.revokeObjectURL(url)
   }
 
-  const grid = useMemo(() => buildGrid(week), [week])
+  const phone = usePhone()
+  const [planning, setPlanning] = useState(false)
+  const [more, setMore] = useState(false)
+  const compact = phone && !planning
+  // Both bulk actions require the complete Week proposal, even when the
+  // page was opened with forslag=1 or the Planner returns to the day view.
+  const reviewing = shown && !compact
+  const suggestions = reviewing ? (result ?? null) : null
+  function reviewWeek() {
+    if (compact) {
+      setPlanning(true)
+      setSelected(null)
+      setChosen(null)
+      setMoving(null)
+      setTiming(null)
+    }
+    showSuggestions(true)
+  }
+  const [picked, pick] = useState(requestedDay)
+  const [previousDay, setPreviousDay] = useState(requestedDay)
+  if (previousDay !== requestedDay) {
+    setPreviousDay(requestedDay)
+    if (requestedDay !== picked) {
+      pick(requestedDay)
+      setSelected(null)
+      setMoving(null)
+      setChosen(null)
+    }
+  }
+  const next = useMemo(
+    () => nextScheduledDay(week.shifts, explicitWeek ? week.week_start : today),
+    [week, explicitWeek, today],
+  )
+  const current = picked ?? next ?? (explicitWeek ? week.week_start : today)
+  const whole = useMemo(() => buildGrid(week), [week])
+  const grid = compact ? dayGrid(whole, current) : whole
+  const top = useRef<HTMLDivElement>(null)
+  const selectedId = selected?.place.place_id
+  useEffect(() => {
+    if (compact && (selectedId !== undefined || failure))
+      top.current?.scrollIntoView?.({ block: "start" })
+  }, [compact, selectedId, failure])
+
+  function chooseDate(date: string) {
+    pick(date)
+    setSelected(null)
+    setTiming(null)
+    setFailure(null)
+    const url = new URL(window.location.href)
+    url.searchParams.set("bar", String(week.group_id))
+    url.searchParams.set("dag", date)
+    window.history.replaceState(null, "", url)
+  }
   const summary = useMemo(() => summarize(week, pool), [week, pool])
   const names = useMemo(
     () => new Map(pool.map(m => [m.volunteer_id, m.name])),
@@ -422,6 +479,20 @@ export function Board({
 
   function moveTo(placeId: number, swapWith?: string, override = false) {
     if (!moving) return
+    if (phone && !override) {
+      const target = week.shifts.find(s =>
+        s.places.some(p => p.place_id === placeId),
+      )
+      const place = target?.places.find(p => p.place_id === placeId)
+      if (
+        !target ||
+        !place ||
+        !window.confirm(
+          [placeLabel(target, place), swapWith].filter(Boolean).join(" · "),
+        )
+      )
+        return
+    }
     const current = moving
     run(
       () =>
@@ -500,8 +571,20 @@ export function Board({
     ].join(". ")
   }
 
-  function place(volunteerId: number) {
-    if (selected) placeOn(selected.place.place_id, volunteerId)
+  function chooseVolunteer(volunteerId: number, target = selected) {
+    if (
+      phone &&
+      target &&
+      !window.confirm(
+        t("board.insertLabel", {
+          name: members.get(volunteerId)?.name ?? "",
+          kind: t(`kinds.${target.place.place_kind}`),
+          shift: shiftName(target.shift),
+        }),
+      )
+    )
+      return
+    if (target) placeOn(target.place.place_id, volunteerId)
   }
 
   // The suggestions the publish question offers: those on screen, else the
@@ -583,7 +666,7 @@ export function Board({
           disabled={pending}
           aria-pressed={selected ? undefined : chosen === member.volunteer_id}
           onClick={() => {
-            if (selected) return place(member.volunteer_id)
+            if (selected) return chooseVolunteer(member.volunteer_id)
             setMoving(null)
             setChosen(
               chosen === member.volunteer_id ? null : member.volunteer_id,
@@ -747,7 +830,7 @@ export function Board({
     : null
 
   // A counter that has dropped to nothing points out nothing.
-  const pointedOut = focus && summary[focus] > 0 ? focus : null
+  const pointedOut = !compact && focus && summary[focus] > 0 ? focus : null
 
   useEffect(() => {
     if (!pointedOut) return
@@ -764,7 +847,10 @@ export function Board({
         type="button"
         aria-pressed={pointedOut === kind}
         title={t("counters.pointOut")}
-        onClick={() => setFocus(pointedOut === kind ? null : kind)}
+        onClick={() => {
+          if (compact) setPlanning(true)
+          setFocus(pointedOut === kind ? null : kind)
+        }}
         className={cn(
           "focus-brutal rounded-base transition-opacity hover:opacity-80",
           pointedOut && pointedOut !== kind && "opacity-50",
@@ -777,14 +863,58 @@ export function Board({
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      ref={top}
+      className="flex flex-col gap-6 scroll-mt-24 max-md:pb-[env(safe-area-inset-bottom)]"
+    >
+      {phone && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="neutral"
+            aria-expanded={more}
+            onClick={() => setMore(!more)}
+          >
+            {t("phone.more")}
+          </Button>
+          {(more || planning) && (
+            <Button
+              variant="neutral"
+              onClick={() => {
+                setPlanning(!planning)
+                setMore(false)
+                setSelected(null)
+                setChosen(null)
+                setDay(null)
+                setMoving(null)
+                setTiming(null)
+              }}
+            >
+              {t(planning ? "phone.day" : "phone.plan")}
+            </Button>
+          )}
+          {compact && selected && (
+            <Button variant="neutral" onClick={() => setSelected(null)}>
+              {t("phone.back")}
+            </Button>
+          )}
+          {compact &&
+            !selected &&
+            week.state === "published" &&
+            current >= today && (
+              <DayLinkButton link={{ groupId: week.group_id, day: current }} />
+            )}
+        </div>
+      )}
       {week.state === "draft" && (
         <Alert variant="warm">
           <AlertDescription>{t("header.draftNotice")}</AlertDescription>
         </Alert>
       )}
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div
+        hidden={phone && !more}
+        className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between [&[hidden]]:hidden"
+      >
         <div className="flex flex-wrap gap-2">
           {summary.problems > 0 &&
             counter(
@@ -813,13 +943,14 @@ export function Board({
               type="button"
               aria-pressed={filters.includes("trial")}
               title={t("counters.showInPool")}
-              onClick={() =>
+              onClick={() => {
+                if (compact) setPlanning(true)
                 setFilters(current =>
                   current.includes("trial")
                     ? current.filter(f => f !== "trial")
                     : [...current, "trial"],
                 )
-              }
+              }}
               className={cn(
                 "focus-brutal rounded-base transition-opacity hover:opacity-80",
                 filters.includes("trial") &&
@@ -869,11 +1000,11 @@ export function Board({
           </Button>
           <Button
             disabled={pending}
-            onClick={() => showSuggestions(!shown)}
+            onClick={() => (reviewing ? showSuggestions(false) : reviewWeek())}
             size="sm"
             variant="neutral"
           >
-            {!shown ? t("actions.suggest") : t("actions.hideSuggestions")}
+            {!reviewing ? t("actions.suggest") : t("actions.hideSuggestions")}
           </Button>
           {suggestions !== null && suggestions.length > 0 && (
             <Button
@@ -903,6 +1034,24 @@ export function Board({
                 result === undefined)
             }
             onClick={() => {
+              if (
+                phone &&
+                !window.confirm(
+                  t("phone.confirm", {
+                    action: t(
+                      week.state === "draft"
+                        ? "actions.publish"
+                        : "actions.unpublish",
+                    ),
+                    week: isoWeekNumber(week.week_start),
+                    date: week.week_start,
+                    problems: summary.problems,
+                    warnings: summary.warnings,
+                    free: summary.free,
+                  }),
+                )
+              )
+                return
               if (week.state === "published") {
                 run(() =>
                   setWeekState({
@@ -934,10 +1083,10 @@ export function Board({
           onDone={() => setReportOpen(false)}
         />
       )}
-      {shown && (retrying || result === undefined) && (
+      {reviewing && (retrying || result === undefined) && (
         <p role="status">{t("actions.loadingSuggestions")}</p>
       )}
-      {shown && !retrying && result === null && (
+      {reviewing && !retrying && result === null && (
         <Alert variant="destructive">
           <AlertDescription>
             {t("actions.failedSuggestions")}
@@ -1000,7 +1149,7 @@ export function Board({
           onCancel={() => setPublishAsk(false)}
           onShow={() => {
             setPublishAsk(false)
-            showSuggestions(true)
+            reviewWeek()
           }}
           onAccept={() => publish(offered)}
           onPublish={() => publish()}
@@ -1075,8 +1224,18 @@ export function Board({
         </p>
       )}
 
+      {compact && !selected && (
+        <PhoneDays
+          week={week}
+          day={current}
+          onPick={chooseDate}
+          seek={
+            !picked && !explicitWeek && !next && !moving && !more && !pending
+          }
+        />
+      )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        {week.shifts.length === 0 ? (
+        {compact && selected ? null : grid.rows.length === 0 ? (
           <p className="text-foreground-muted">{t("board.noShifts")}</p>
         ) : (
           <div className="overflow-x-auto">
@@ -1096,31 +1255,37 @@ export function Board({
               </span>
             </p>
             <div
-              className="grid min-w-[40rem] gap-x-2 gap-y-2"
+              className={cn(
+                "grid gap-x-2 gap-y-2",
+                compact
+                  ? "[&_button]:min-h-11 [&_button]:min-w-11"
+                  : "min-w-[40rem]",
+              )}
               style={{
                 gridTemplateColumns: `repeat(${grid.days.length}, minmax(0, 1fr))`,
               }}
             >
-              {grid.days.map(d => (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={day === d}
-                  aria-label={t("pool.showDay", {
-                    day: dayLabel.format(new Date(`${d}T12:00:00Z`)),
-                  })}
-                  onClick={() => setDay(day === d ? null : d)}
-                  className={cn(
-                    "cursor-pointer rounded-base px-2 py-1 text-left font-heading transition-colors hover:bg-secondary/40 focus-visible:outline-2 focus-visible:outline-primary",
-                    {
-                      "bg-secondary text-secondary-foreground hover:bg-secondary":
-                        day === d,
-                    },
-                  )}
-                >
-                  {dayLabel.format(new Date(`${d}T12:00:00Z`))}
-                </button>
-              ))}
+              {!compact &&
+                grid.days.map(d => (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={day === d}
+                    aria-label={t("pool.showDay", {
+                      day: dayLabel.format(new Date(`${d}T12:00:00Z`)),
+                    })}
+                    onClick={() => setDay(day === d ? null : d)}
+                    className={cn(
+                      "cursor-pointer rounded-base px-2 py-1 text-left font-heading transition-colors hover:bg-secondary/40 focus-visible:outline-2 focus-visible:outline-primary",
+                      {
+                        "bg-secondary text-secondary-foreground hover:bg-secondary":
+                          day === d,
+                      },
+                    )}
+                  >
+                    {dayLabel.format(new Date(`${d}T12:00:00Z`))}
+                  </button>
+                ))}
               {grid.rows.map(row => (
                 <RowCells
                   key={`${row.title}-${row.cells.flat()[0]?.shift_id}`}
@@ -1293,6 +1458,14 @@ export function Board({
                                       })}
                                       disabled={pending}
                                       onClick={() =>
+                                        (!phone ||
+                                          window.confirm(
+                                            t("actions.remove", {
+                                              name: p.name,
+                                            }) +
+                                              " · " +
+                                              shiftName(shift),
+                                          )) &&
                                         run(() =>
                                           removePlacement({
                                             placementId: p.placement_id,
@@ -1417,9 +1590,12 @@ export function Board({
                                   moving
                                     ? moveTo(place.place_id)
                                     : chosenMember
-                                      ? placeOn(
-                                          place.place_id,
+                                      ? chooseVolunteer(
                                           chosenMember.volunteer_id,
+                                          {
+                                            place,
+                                            shift,
+                                          },
                                         )
                                       : setSelected(
                                           isSelected ? null : { place, shift },
@@ -1595,10 +1771,11 @@ export function Board({
         {/* Beside the board the pool stays in view and only its list scrolls,
             so the bottom of the pool is reached without scrolling the page. */}
         <aside
+          hidden={compact && !selected}
           ref={poolRef}
           className={cn(
             card,
-            "flex max-h-[36rem] min-h-0 flex-col gap-4 p-4 xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:self-start",
+            "[&[hidden]]:hidden flex max-h-[36rem] min-h-0 flex-col gap-4 p-4 xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:self-start",
             { "border-secondary": day !== null && !selected },
           )}
           style={poolHeight ? { maxHeight: poolHeight } : undefined}

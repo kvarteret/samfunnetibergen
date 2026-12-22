@@ -134,6 +134,7 @@ it("confirms one helper on the selected Place without adding them to the Pool", 
             rememberBar={false}
             now={Date.parse("2027-01-05")}
             today="2027-01-05"
+            explicitWeek={true}
           />
         </NextIntlClientProvider>,
       )
