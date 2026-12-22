@@ -942,6 +942,16 @@
       "missingCourse": "Missing {name}",
       "requests": "{count, plural, one {# asks for the shift} other {# ask for the shift}}",
       "showRequests": "Show who asks for the shift",
+      "status": {
+        "full": "Full",
+        "missing": "Missing {list}",
+        "kinds": {
+          "skiftleder": "{count, plural, one {a shift leader} other {# shift leaders}}",
+          "skjenker": "{count, plural, one {# bartender} other {# bartenders}}",
+          "kokk": "{count, plural, one {# cook} other {# cooks}}"
+        }
+      },
+      "replacementFor": "Replacing {name}",
       "suggestedWhy": "{answer} · {count, plural, =0 {no shifts} one {# shift} other {# shifts}} this semester"
     },
     "skjenkere": {

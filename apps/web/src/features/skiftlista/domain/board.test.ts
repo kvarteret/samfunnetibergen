@@ -20,6 +20,7 @@ import {
   rankByDay,
   rankPool,
   shiftHas,
+  shiftStatus,
   skjenkerPlaces,
   summarize,
   timeOnShift,
@@ -864,4 +865,32 @@ describe("trainingHasNoEffect", () => {
     // Approved on the bar only: training there counts.
     expect(trainingHasNoEffect(member("Ola"), "skjenker")).toBe(false)
   })
+})
+
+it("counts each Free Place once by kind, including an absent holder", () => {
+  const gap = shift(4, "Pub", "2026-12-16T18:00:00Z", [[], ["Sara (syk)"], []])
+  expect(shiftStatus(gap)).toEqual({
+    state: "missing",
+    missing: [
+      ["skiftleder", 1],
+      ["skjenker", 2],
+    ],
+  })
+})
+
+it("shows full after a confirmed replacement covers the last Free Place", () => {
+  const covered = shift(4, "Pub", "2026-12-16T18:00:00Z", [
+    ["Ada"],
+    ["Sara (syk)", "Eva"],
+  ])
+  expect(shiftStatus(covered)).toEqual({ state: "full" })
+})
+
+it("omits staffing status for a cancelled Shift", () => {
+  expect(shiftStatus({ ...WEEK.shifts[0], cancelled: true })).toBeNull()
+})
+
+it("does not claim full coverage during an uncovered period", () => {
+  const partial = { ...WEEK.shifts[1], warnings: WEEK.shifts[2].warnings }
+  expect(shiftStatus(partial)).toBeNull()
 })

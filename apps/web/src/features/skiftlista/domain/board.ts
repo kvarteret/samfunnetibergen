@@ -200,6 +200,21 @@ export function isFree(place: BoardPlace): boolean {
   return place.placements.every(p => p.absent)
 }
 
+export function shiftStatus(shift: BoardShift) {
+  if (shift.cancelled) return null
+  const missing = new Map<BoardPlace["place_kind"], number>()
+  for (const place of shift.places) {
+    if (isFree(place)) {
+      missing.set(place.place_kind, (missing.get(place.place_kind) ?? 0) + 1)
+    }
+  }
+  if (!missing.size) {
+    if (shift.warnings.some(w => w.code === "shift_uncovered")) return null
+    return { state: "full" } as const
+  }
+  return { state: "missing", missing: [...missing] } as const
+}
+
 export function hasEnded(shift: BoardShift, now: number): boolean {
   return Date.parse(shift.ends_at) <= now
 }
