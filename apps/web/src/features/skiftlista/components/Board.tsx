@@ -13,7 +13,6 @@ import {
   useState,
   useTransition,
 } from "react"
-
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -85,6 +84,7 @@ import {
 import { weekSheet } from "../domain/weekSheet"
 import { xlsx } from "../domain/xlsx"
 import { DayLinkButton } from "./DayLinkButton"
+import { HelperSearch } from "./HelperSearch"
 import { SkjenkerCount } from "./SkjenkerCount"
 
 type Failure = {
@@ -399,7 +399,12 @@ export function Board({
     return `${dayLabel.format(new Date(`${osloDay(shift.starts_at)}T12:00:00Z`))} ${shift.title} ${osloTime(shift.starts_at)}`
   }
 
-  function placeOn(placeId: number, volunteerId: number, override = false) {
+  function placeOn(
+    placeId: number,
+    volunteerId: number,
+    override = false,
+    helperName = "",
+  ) {
     run(
       () =>
         placeVolunteer({
@@ -409,7 +414,7 @@ export function Board({
           version: week.version,
         }),
       {
-        name: members.get(volunteerId)?.name ?? "",
+        name: members.get(volunteerId)?.name ?? helperName,
         confirm: () => placeOn(placeId, volunteerId, true),
       },
     )
@@ -1619,6 +1624,16 @@ export function Board({
                   })
                 : t("pool.pickPlace")}
             </p>
+          )}
+          {selected && isFree(selected.place) && (
+            <HelperSearch
+              key={`${selected.place.place_id}:${week.version}`}
+              placeId={selected.place.place_id}
+              disabled={pending}
+              onChoose={(id, name) =>
+                placeOn(selected.place.place_id, id, false, name)
+              }
+            />
           )}
           {/* Free places are offered to volunteers only in published weeks. */}
           {day && !selected && week.state === "published" && day >= today && (
