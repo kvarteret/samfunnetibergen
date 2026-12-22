@@ -860,6 +860,21 @@
     "closed": "Stengt"
   },
   "Skiftlista": {
+    "phone": {
+      "more": "Flere valg",
+      "plan": "Full planlegging",
+      "day": "Dagsvisning",
+      "back": "Tilbake til skift",
+      "none": "Ingen skift",
+      "missing": "Mangler bemanning",
+      "asking": "Har forespørsler",
+      "full": "Fullt",
+      "searching": "Ser etter neste skiftdag …",
+      "empty": "Ingen kommende skift til og med {date}.",
+      "further": "Søk i de neste fire ukene",
+      "unavailable": "Kunne ikke hente neste skiftdag. Velg uke manuelt.",
+      "confirm": "{action}? Uke {week} fra {date}. Problemer: {problems}. Advarsler: {warnings}. Ledige: {free}."
+    },
     "metaTitle": "Skiftlista",
     "topBar": {
       "label": "Kvarteret Personal",
