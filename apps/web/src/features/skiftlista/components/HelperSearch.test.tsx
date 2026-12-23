@@ -127,6 +127,7 @@ it("confirms one helper on the selected Place without adding them to the Pool", 
           timeZone="Europe/Oslo"
         >
           <Board
+            groupName="Stjernesalen"
             week={{ ...week, version }}
             pool={[]}
             suggestionRequest={Promise.resolve(null)}

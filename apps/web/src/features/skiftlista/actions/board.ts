@@ -1,6 +1,10 @@
 "use server"
 
-import type { ActionResult } from "../domain/types"
+import {
+  type ActionResult,
+  type ApprovalTarget,
+  approvalTargetSchema,
+} from "../domain/types"
 import { callShifts, type PersonalResult } from "../server/personal"
 
 /**
@@ -25,7 +29,30 @@ function invalid(): ActionResult {
   return { ok: false, code: "invalid_input", data: {} }
 }
 
+export async function approveSimultaneousWork(
+  groupId: number,
+  target: ApprovalTarget,
+  volunteerId: number,
+): Promise<ActionResult> {
+  if (
+    ![groupId, volunteerId].every(positive) ||
+    !approvalTargetSchema.safeParse(target).success
+  )
+    return invalid()
+  return result(
+    await callShifts(
+      `/groups/${groupId}/places/${target.place_id}/absence-approval`,
+      null,
+      {
+        method: "POST",
+        body: { volunteer_id: volunteerId, target },
+      },
+    ),
+  )
+}
+
 export async function placeVolunteer(input: {
+  fromAsk?: boolean
   placeId: number
   volunteerId: number
   override: boolean
@@ -35,7 +62,11 @@ export async function placeVolunteer(input: {
   return result(
     await callShifts(`/places/${input.placeId}/placements`, null, {
       method: "POST",
-      body: { volunteer_id: input.volunteerId, override: input.override },
+      body: {
+        volunteer_id: input.volunteerId,
+        override: input.override,
+        ...(input.fromAsk && { from_ask: true }),
+      },
       version: input.version,
     }),
   )
@@ -101,7 +132,11 @@ export async function acceptSuggestions(input: {
       null,
       {
         method: "POST",
-        body: { volunteer_id: pair.volunteerId, override: false },
+        body: {
+          volunteer_id: pair.volunteerId,
+          override: false,
+          from_suggestion: true,
+        },
         version,
       },
     )
