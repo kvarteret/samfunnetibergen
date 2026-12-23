@@ -863,6 +863,29 @@
     "closed": "Closed"
   },
   "Skiftlista": {
+    "numbers": {
+      "title": "Shift numbers in the weekly schedule",
+      "help": "Shifts with the same number in the same Bar can share an answer in Wishes. Numbers follow start time for each weekday by default. Choose an available number or clear the field to restore automatic numbering. Only new Shifts are affected.",
+      "current": "Shift {n}",
+      "auto": "Automatic",
+      "save": "Save",
+      "wait": "Waiting for a response …",
+      "saved": "Saved the change for {label}.",
+      "login": "Sign in again and reload the schedule.",
+      "denied": "You do not have access to this schedule.",
+      "unavailable": "Schedule unavailable. Reload to try again.",
+      "uncertain": "Save uncertain. Reload to check the schedule.",
+      "confirmed": "The schedule now shows the requested value for {label}.",
+      "check": "Save unconfirmed. Check the schedule before trying again.",
+      "duplicate": "Number already reserved on this weekday. Choose another.",
+      "stale": "Schedule changed. Reload before saving.",
+      "invalid": "Check the number and try again.",
+      "conflict": "Weekday or number changed. Your draft is preserved.",
+      "discard": "Discard draft",
+      "inactive": "Template no longer active.",
+      "reload": "Reload",
+      "empty": "No active Shift templates."
+    },
     "phone": {
       "more": "More options",
       "plan": "Full planning",
