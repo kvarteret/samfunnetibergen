@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
 import { cookies } from "next/headers"
 import { getTranslations } from "next-intl/server"
-
 import { Board } from "@/features/skiftlista/components/Board"
+import { ShiftNumbers } from "@/features/skiftlista/components/ShiftNumbers"
 import { SkiftlistaNotice } from "@/features/skiftlista/components/SkiftlistaNotice"
 import { WeekHeader } from "@/features/skiftlista/components/WeekHeader"
 import { parseWeek, summarize } from "@/features/skiftlista/domain/board"
@@ -59,6 +59,7 @@ export default async function SkiftlistaPage({
 
   if (load.status !== "ready") return <SkiftlistaNotice kind={load.status} />
 
+  const sessionKey = await boardSessionKey()
   const summary = summarize(load.week, load.pool)
   return (
     <div className="flex w-full flex-col gap-10 pb-12">
@@ -72,7 +73,7 @@ export default async function SkiftlistaPage({
       <Board
         groupName={load.group.name}
         // Another week or bar starts afresh: a place or person chosen here must not follow along.
-        key={`${await boardSessionKey()}-${load.week.group_id}-${load.week.week_start}`}
+        key={`${sessionKey}-${load.week.group_id}-${load.week.week_start}`}
         requestedDay={
           link?.groupId === load.week.group_id ? link.day : undefined
         }
@@ -84,6 +85,10 @@ export default async function SkiftlistaPage({
         rememberBar={lastUsed !== load.week.group_id}
         today={today}
         week={load.week}
+      />
+      <ShiftNumbers
+        key={`numbers-${sessionKey}-${load.week.group_id}`}
+        group={load.week.group_id}
       />
     </div>
   )
