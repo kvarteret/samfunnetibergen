@@ -860,6 +860,29 @@
     "closed": "Stengt"
   },
   "Skiftlista": {
+    "numbers": {
+      "title": "Skiftnumre i ukeplanen",
+      "help": "Skift med samme nummer i samme bar kan få ett felles svar i Ønsker. Som standard følger numrene starttid per ukedag. Velg et ledig nummer eller tøm feltet for automatisk nummerering. Endringer gjelder bare nye skift.",
+      "current": "Skift {n}",
+      "auto": "Automatisk",
+      "save": "Lagre",
+      "wait": "Venter på svar …",
+      "saved": "Lagret endringen for {label}.",
+      "login": "Logg inn igjen og last inn ukeplanen på nytt.",
+      "denied": "Du har ikke tilgang til denne ukeplanen.",
+      "unavailable": "Ukeplanen er utilgjengelig. Last inn på nytt.",
+      "uncertain": "Uvisst om endringen ble lagret. Last inn på nytt for å sjekke.",
+      "confirmed": "Ukeplanen viser nå ønsket verdi for {label}.",
+      "check": "Endringen er ikke bekreftet. Sjekk ukeplanen før du prøver igjen.",
+      "duplicate": "Nummeret er opptatt på denne ukedagen. Velg et annet.",
+      "stale": "Ukeplanen er endret. Last inn på nytt før du lagrer.",
+      "invalid": "Sjekk nummeret og prøv igjen.",
+      "conflict": "Ukedagen eller nummeret er endret. Utkastet er beholdt.",
+      "discard": "Forkast utkast",
+      "inactive": "Skiftmalen er ikke lenger aktiv.",
+      "reload": "Last inn på nytt",
+      "empty": "Ingen aktive skiftmaler."
+    },
     "phone": {
       "more": "Flere valg",
       "plan": "Full planlegging",
