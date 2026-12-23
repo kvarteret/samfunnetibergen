@@ -7,6 +7,7 @@ import en from "@/messages/en.json"
 import nb from "@/messages/nb.json"
 import {
   acceptSuggestions,
+  approveSimultaneousWork,
   movePlacement,
   placeVolunteer,
   removePlacement,
@@ -23,6 +24,7 @@ vi.mock("@/i18n/navigation", () => ({
 }))
 vi.mock("../actions/board", () => ({
   acceptSuggestions: vi.fn(),
+  approveSimultaneousWork: vi.fn(),
   placeVolunteer: vi.fn(),
   removePlacement: vi.fn(),
   setWeekState: vi.fn(),
@@ -129,6 +131,7 @@ async function show(
         timeZone="Europe/Oslo"
       >
         <Board
+          groupName="Stjernesalen"
           week={data}
           pool={pool}
           suggestionRequest={Promise.resolve(suggestions)}
@@ -373,4 +376,193 @@ it("requires Week review again after leaving it and never publishes refused sugg
   })
   expect(setWeekState).not.toHaveBeenCalled()
   expect(host.textContent).toContain("Someone else")
+})
+
+it("requires a fresh answer and a distinct absence approval before retrying", async () => {
+  const data = structuredClone(week)
+  data.state = "published"
+  data.shifts[0].previous_wishes = [9]
+  vi.mocked(placeVolunteer)
+    .mockResolvedValueOnce({
+      ok: false,
+      code: "absence_approval_required",
+      data: {},
+    })
+    .mockResolvedValueOnce({ ok: true, version: null })
+  vi.mocked(approveSimultaneousWork).mockResolvedValueOnce({
+    ok: true,
+    version: null,
+  })
+  await show(data)
+  await click("Replacing Ada")
+  expect(host.textContent).toContain("Previous shift wishes")
+  expect(host.textContent).toContain("Availability must be confirmed again")
+  await click("Robin")
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringContaining("confirmed again"),
+  )
+  expect(approveSimultaneousWork).toHaveBeenCalledWith(
+    7,
+    expect.objectContaining({
+      group_name: "Stjernesalen",
+      place_id: 10,
+      position: 1,
+      shift_id: 5,
+      version: 3,
+    }),
+    9,
+  )
+  expect(placeVolunteer).toHaveBeenCalledTimes(2)
+  expect(placeVolunteer).toHaveBeenLastCalledWith({
+    placeId: 10,
+    volunteerId: 9,
+    override: false,
+    version: 3,
+  })
+})
+
+it("shows a current Ask once before historical Wishes", async () => {
+  const data = structuredClone(week)
+  data.state = "published"
+  data.shifts[0].requested_by = [9]
+  data.shifts[0].previous_wishes = [9, 19]
+  pool.push({ ...pool[0], name: "Alex", volunteer_id: 19 })
+  onTestFinished(() => {
+    pool.pop()
+  })
+  await show(data)
+  await click("Replacing Ada")
+  const content = host.textContent ?? ""
+  expect(content.indexOf("Robin")).toBeGreaterThan(-1)
+  expect(content.indexOf("Previous shift wishes")).toBeGreaterThan(
+    content.indexOf("Robin"),
+  )
+  expect(content.indexOf("Alex")).toBeGreaterThan(
+    content.indexOf("Previous shift wishes"),
+  )
+  expect(content.match(/Robin/g)).toHaveLength(1)
+})
+
+it("copies only the chosen vacancy, without a Placement or Absence message", async () => {
+  const data = structuredClone(week)
+  data.state = "published"
+  data.shifts[0].places[0].placements[0].absence_message = "private"
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  })
+  onTestFinished(() => {
+    Reflect.deleteProperty(navigator, "clipboard")
+  })
+  await show(data)
+  await click("Replacing Ada")
+  await click("Copy place for approval")
+  expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({
+    group_name: "Stjernesalen",
+    group_id: 7,
+    place_id: 10,
+    position: 1,
+    place_kind: "skjenker",
+    version: 3,
+    shift_id: 5,
+    starts_at: data.shifts[0].starts_at,
+    ends_at: data.shifts[0].ends_at,
+  })
+})
+
+it("rejects a number and confirms workplace, time and Place before granting elsewhere", async () => {
+  const data = structuredClone(week)
+  data.state = "published"
+  const target = {
+    group_name: "Grøndahls",
+    group_id: 8,
+    place_id: 11,
+    position: 2,
+    place_kind: "skjenker",
+    version: 7,
+    shift_id: 6,
+    starts_at: "2026-12-14T21:00:00Z",
+    ends_at: "2026-12-15T01:00:00Z",
+  }
+  vi.stubGlobal(
+    "prompt",
+    vi.fn().mockReturnValueOnce("11").mockReturnValue(JSON.stringify(target)),
+  )
+  vi.mocked(approveSimultaneousWork).mockResolvedValue({
+    ok: true,
+    version: null,
+  })
+  await show(data)
+  await click("Approve simultaneous work")
+  expect(approveSimultaneousWork).not.toHaveBeenCalled()
+  confirm.mockReturnValueOnce(false)
+  await click("Approve simultaneous work")
+  expect(approveSimultaneousWork).not.toHaveBeenCalled()
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringMatching(
+      /Robin.*Grøndahls.*2026-12-14 22:00.*2026-12-15 02:00.*2 .*place 11/,
+    ),
+  )
+  await click("Approve simultaneous work")
+  expect(approveSimultaneousWork).toHaveBeenCalledWith(7, target, 9)
+  expect(placeVolunteer).not.toHaveBeenCalled()
+})
+
+it("refreshes a withdrawn Ask and permits a new manual choice", async () => {
+  const data = structuredClone(week)
+  data.state = "published"
+  data.shifts[0].requested_by = [9]
+  vi.mocked(placeVolunteer)
+    .mockResolvedValueOnce({
+      ok: false,
+      code: "wish_changed",
+      data: { shift_id: 5 },
+    })
+    .mockResolvedValueOnce({ ok: true, version: 4 })
+  await show(data)
+  await click("Replacing Ada")
+  await click("Robin")
+  expect(placeVolunteer).toHaveBeenCalledWith({
+    placeId: 10,
+    volunteerId: 9,
+    version: 3,
+    override: false,
+    fromAsk: true,
+  })
+  expect(router.refresh).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain("Interest in this shift has changed")
+  const refreshed = structuredClone(data)
+  refreshed.shifts[0].requested_by = []
+  await show(refreshed)
+  expect(placeVolunteer).toHaveBeenCalledOnce()
+  await click("Robin")
+  expect(placeVolunteer).toHaveBeenLastCalledWith({
+    placeId: 10,
+    volunteerId: 9,
+    version: 3,
+    override: false,
+  })
+})
+
+it("remembers the Ask when the board refreshes after choosing the person first", async () => {
+  const data = structuredClone(week)
+  data.state = "published"
+  data.shifts[0].requested_by = [9]
+  vi.mocked(placeVolunteer).mockResolvedValueOnce({
+    ok: false,
+    code: "wish_changed",
+    data: {},
+  })
+  await show(data)
+  await click("More options")
+  await click("Full planning")
+  await click("Robin")
+  const refreshed = structuredClone(data)
+  refreshed.shifts[0].requested_by = []
+  await show(refreshed)
+  await click("Place Robin as")
+  expect(placeVolunteer).toHaveBeenCalledWith(
+    expect.objectContaining({ fromAsk: true }),
+  )
 })

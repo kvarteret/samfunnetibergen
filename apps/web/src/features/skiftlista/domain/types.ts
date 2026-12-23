@@ -63,6 +63,7 @@ const shiftSchema = z.object({
   cancelled: z.boolean(),
   places: z.array(placeSchema),
   // Who asked for the shift after the week was published and is not on it.
+  previous_wishes: z.array(z.number()).optional(),
   requested_by: z.array(z.number()).default([]),
   wish_counts: z.object({
     want: z.number(),
@@ -73,6 +74,22 @@ const shiftSchema = z.object({
   warnings: z.array(warningSchema),
 })
 export type BoardShift = z.infer<typeof shiftSchema>
+
+// Share only the selected vacancy. Never serialize a Shift or its Placements.
+export const approvalTargetSchema = z
+  .object({
+    group_id: z.number().int().positive(),
+    group_name: z.string().min(1),
+    shift_id: z.number().int().positive(),
+    starts_at: z.iso.datetime({ offset: true }),
+    ends_at: z.iso.datetime({ offset: true }),
+    place_id: z.number().int().positive(),
+    position: z.number().int(),
+    place_kind: placeKindSchema,
+    version: z.number().int().nonnegative(),
+  })
+  .strict()
+export type ApprovalTarget = z.infer<typeof approvalTargetSchema>
 
 export const weekSchema = z.object({
   group_id: z.number(),
