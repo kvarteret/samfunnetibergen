@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest"
 
 import { callShifts } from "../server/personal"
-import { acceptSuggestions } from "./board"
+import { acceptSuggestions, placeVolunteer } from "./board"
 
 vi.mock("../server/personal", () => ({ callShifts: vi.fn() }))
 
@@ -20,6 +20,7 @@ it("uses the returned Week version for the next suggestion", async () => {
     version: 6,
   })
   expect(call.mock.calls.map(args => args[2]?.version)).toEqual([4, 5])
+  expect(call.mock.calls[0][2]?.body).toMatchObject({ from_suggestion: true })
 })
 
 it.each([1, 2])(
@@ -37,3 +38,32 @@ it.each([1, 2])(
     expect(call).toHaveBeenCalledTimes(count)
   },
 )
+
+it("sends an Ask precondition only when relying on an Ask, even on override", async () => {
+  const call = vi.mocked(callShifts).mockReset()
+  const stale = {
+    ok: false as const,
+    status: 409,
+    code: "wish_changed",
+    data: { shift_id: 5 },
+  }
+  call
+    .mockResolvedValueOnce(stale)
+    .mockResolvedValueOnce({ ok: true, data: undefined, version: 5 })
+  const input = { placeId: 2, volunteerId: 10, version: 4, override: true }
+  expect(await placeVolunteer({ ...input, fromAsk: true })).toEqual({
+    ok: false,
+    code: "wish_changed",
+    data: { shift_id: 5 },
+  })
+  expect(call).toHaveBeenCalledWith("/places/2/placements", null, {
+    method: "POST",
+    version: 4,
+    body: { volunteer_id: 10, override: true, from_ask: true },
+  })
+  await placeVolunteer(input)
+  expect(call.mock.calls[1][2]?.body).toEqual({
+    volunteer_id: 10,
+    override: true,
+  })
+})

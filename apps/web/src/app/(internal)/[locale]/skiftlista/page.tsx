@@ -70,6 +70,7 @@ export default async function SkiftlistaPage({
         week={load.week}
       />
       <Board
+        groupName={load.group.name}
         // Another week or bar starts afresh: a place or person chosen here must not follow along.
         key={`${await boardSessionKey()}-${load.week.group_id}-${load.week.week_start}`}
         requestedDay={
