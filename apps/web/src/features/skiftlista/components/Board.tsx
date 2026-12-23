@@ -1354,7 +1354,14 @@ export function Board({
         />
       )}
       {pending && (
-        <p aria-live="polite" className="text-foreground-muted">
+        <p
+          aria-live="polite"
+          className={
+            phone
+              ? "pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] left-1/2 z-50 -translate-x-1/2 rounded-sm border border-border bg-background px-4 py-2 text-foreground shadow-lg"
+              : "text-foreground-muted"
+          }
+        >
           {t("actions.working")}
         </p>
       )}
