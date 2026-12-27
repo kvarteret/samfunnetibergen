@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       "Content-Type": "application/json",
     }
     injectActiveTraceContext(outboundHeaders)
-    await fetch(`${PERSONAL_APP_BASE_URL}/api/v1/feedback`, {
+    const response = await fetch(`${PERSONAL_APP_BASE_URL}/api/v1/feedback`, {
       method: "POST",
       headers: outboundHeaders,
       body: JSON.stringify({
@@ -65,6 +65,11 @@ export async function POST(request: Request) {
       }),
       signal: AbortSignal.timeout(5_000),
     })
+    // Personal also returns HTTP 200 for validation and delivery failures.
+    const result = response.ok ? await response.json().catch(() => null) : null
+    if (result?.ok !== true) {
+      throw new Error("Personal did not confirm feedback delivery")
+    }
   } catch (error) {
     console.error("[feedback] Failed to forward to personal backend:", error)
     captureSubmitFailure("feedback", error, {
