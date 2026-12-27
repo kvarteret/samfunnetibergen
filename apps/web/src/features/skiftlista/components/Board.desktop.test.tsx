@@ -1173,3 +1173,126 @@ it("retires approval on replacement, cancellation and reselection", async () => 
   latest.finish()
   expect(latest.current()).toBe(false)
 })
+
+function poolSearch() {
+  const input = document.querySelector<HTMLInputElement>(
+    'aside input[aria-label="Search by name"]',
+  )
+  if (!input) throw Error("Missing Pool search")
+  return input
+}
+function searchFor(value: string) {
+  const input = poolSearch()
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+
+const withTrial = [
+  ...pool,
+  {
+    ...pool[0],
+    name: "Rory",
+    volunteer_id: 11,
+    trial: { ends_on: "2026-12-24", has_trial_shift: false },
+  },
+]
+
+it("keeps the Trial counter and Pool in sync through Place and version changes", async () => {
+  const data = structuredClone(week)
+  const places = data.shifts[0].places
+  places.push({ ...places[1], place_id: 13, position: 3 })
+  const { visit } = await show(undefined, withTrial, data)
+  const check = (pressed: boolean) => {
+    for (const label of ["1 on trial", "On trial"])
+      expect(button(label).getAttribute("aria-pressed")).toBe(String(pressed))
+    const list = document.querySelector("aside")?.textContent
+    expect(list).toContain("Rory")
+    expect(list?.includes("Robin")).toBe(!pressed)
+  }
+  searchFor("Ro")
+  await click("1 on trial")
+  check(true)
+  await click("On trial")
+  check(false)
+  await click("On trial")
+  check(true)
+  await click("Choose Bartender")
+  function helper() {
+    const input = document.querySelector<HTMLInputElement>(
+      'aside input[name="name"]',
+    )
+    if (!input) throw Error("Missing helper search")
+    return input
+  }
+  helper().value = "Alex"
+  const other = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label^="Choose Bartender"]',
+    ),
+  ].at(-1)
+  if (!other) throw Error("Missing second Place")
+  await act(async () => other.click())
+  expect(helper().value).toBe("")
+  expect(poolSearch().value).toBe("Ro")
+  helper().value = "Alex"
+  await visit({ ...data, version: 4 })
+  expect(helper().value).toBe("")
+  expect(poolSearch().value).toBe("Ro")
+  check(true)
+  await click("1 on trial")
+  check(false)
+  expect(placeVolunteer).not.toHaveBeenCalled()
+})
+
+it.each(["Bar", "Week", "session"])(
+  "resets Pool controls on a new %s",
+  async change => {
+    const { visit } = await show(undefined, withTrial)
+    searchFor("Rory")
+    await click("On trial")
+    await click("Show the answers")
+    await visit(
+      {
+        ...week,
+        group_id: change === "Bar" ? 8 : 7,
+        week_start: change === "Week" ? "2026-12-21" : monday,
+      },
+      change === "session" ? "other" : "first",
+    )
+    expect(poolSearch().value).toBe("")
+    expect(button("On trial").getAttribute("aria-pressed")).toBe("false")
+    expect(button("Robin")).toBeTruthy()
+    expect(document.body.textContent).not.toContain("Sorted by answers")
+  },
+)
+
+it("keeps Pool controls through hiding and planning while ranking independently of the phone date", async () => {
+  await show(undefined, withTrial, week, true)
+  await click("Choose Bartender")
+  searchFor("Ro")
+  await click("On trial")
+  pressEscape()
+  expect(document.querySelector("aside")?.hidden).toBe(true)
+  await click("Choose Bartender")
+  expect(poolSearch().value).toBe("Ro")
+  expect(button("On trial").getAttribute("aria-pressed")).toBe("true")
+  pressEscape()
+  await click("Tue 15")
+  await click("More options")
+  await click("Full planning")
+  await click("Show the answers")
+  await click("Choose Bartender")
+  expect(document.body.textContent).not.toContain("Sorted by answers")
+  pressEscape()
+  expect(document.body.textContent).toContain("Sorted by answers for Mon")
+  expect(poolSearch().value).toBe("Ro")
+  expect(button("On trial").getAttribute("aria-pressed")).toBe("true")
+  await click("Day view")
+  expect(button("Tue 15").getAttribute("aria-pressed")).toBe("true")
+  expect(placeVolunteer).not.toHaveBeenCalled()
+})
