@@ -120,23 +120,31 @@ async function show(
     vi.resetAllMocks()
     vi.unstubAllGlobals()
   })
-  await act(async () =>
-    root.render(
-      <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Oslo">
-        <Board
-          groupName="Stjernesalen"
-          week={data}
-          pool={volunteers}
-          suggestionRequest={suggestionRequest}
-          initiallyShown={false}
-          rememberBar={false}
-          now={Date.parse(monday)}
-          today={monday}
-          explicitWeek={false}
-        />
-      </NextIntlClientProvider>,
-    ),
-  )
+  async function refresh(request: Promise<Suggestion[]>, current = data) {
+    await act(async () =>
+      root.render(
+        <NextIntlClientProvider
+          locale="en"
+          messages={en}
+          timeZone="Europe/Oslo"
+        >
+          <Board
+            groupName="Stjernesalen"
+            week={current}
+            pool={volunteers}
+            suggestionRequest={request}
+            initiallyShown={false}
+            rememberBar={false}
+            now={Date.parse(monday)}
+            today={monday}
+            explicitWeek={false}
+          />
+        </NextIntlClientProvider>,
+      ),
+    )
+  }
+  await refresh(suggestionRequest)
+  return refresh
 }
 function button(label: string) {
   const buttons = [...document.querySelectorAll("button")].filter(
@@ -359,4 +367,109 @@ it("returns the displayed published Week to draft", async () => {
     publish: false,
     version: 3,
   })
+})
+
+it.each([
+  { answer: "can" as const },
+  { role: "trainer" as const },
+  { shifts_so_far: 2 },
+  { volunteer_id: 8 },
+])("requires fresh Week review after a changed proposal %o", async change => {
+  const refresh = await show(Promise.resolve(proposal))
+  await click("Suggest staffing")
+  await click("Publish week")
+  const previous = button("Accept the suggestions and publish")
+  const next = [{ ...proposal[0], ...change }]
+  await refresh(Promise.resolve(next))
+  await act(async () => previous.click())
+  expect(document.querySelector("dialog")).toBeNull()
+  expect(document.body.textContent).not.toContain("Accept 1 suggestion")
+  await click("Publish week")
+  expect(document.body.textContent).not.toContain(
+    "Accept the suggestions and publish",
+  )
+  expect(acceptSuggestions).not.toHaveBeenCalled()
+  expect(setWeekState).not.toHaveBeenCalled()
+  await click("Show suggestions first")
+  vi.mocked(acceptSuggestions).mockResolvedValue({
+    ok: true,
+    placed: 1,
+    version: 4,
+  })
+  vi.mocked(setWeekState).mockResolvedValue({ ok: true, version: 5 })
+  await click("Publish week")
+  await click("Accept the suggestions and publish")
+  expect(acceptSuggestions).toHaveBeenCalledExactlyOnceWith({
+    pairs: [{ placeId: 12, volunteerId: next[0].volunteer_id }],
+    version: 3,
+  })
+  expect(setWeekState).toHaveBeenCalledOnce()
+})
+
+it("suspends acceptance during refresh and ignores a late Wish", async () => {
+  const refresh = await show(Promise.resolve(proposal))
+  await click("Suggest staffing")
+  let resolve!: (value: Suggestion[]) => void
+  await refresh(
+    new Promise(done => {
+      resolve = done
+    }),
+  )
+  expect(button("Publish week").disabled).toBe(true)
+  expect(document.body.textContent).not.toContain("Accept 1 suggestion")
+  await refresh(Promise.resolve([{ ...proposal[0], answer: "can" }]))
+  expect(document.body.textContent).not.toContain("Accept 1 suggestion")
+  await click("Suggest staffing")
+  await act(async () => resolve(proposal))
+  expect(document.body.textContent).toContain("Can · no shifts")
+  expect(document.body.textContent).not.toContain("Want · no shifts")
+  vi.mocked(acceptSuggestions).mockResolvedValue({
+    ok: true,
+    placed: 1,
+    version: 4,
+  })
+  await click("Accept 1 suggestion")
+  expect(acceptSuggestions).toHaveBeenCalledOnce()
+  expect(setWeekState).not.toHaveBeenCalled()
+})
+
+it("retains review only for identical suggestions in the same Week version", async () => {
+  const refresh = await show(Promise.resolve(proposal))
+  await click("Suggest staffing")
+  await refresh(Promise.resolve(structuredClone(proposal)))
+  expect(button("Accept 1 suggestion").disabled).toBe(false)
+  await refresh(Promise.resolve(proposal), { ...week, version: 4 })
+  expect(document.body.textContent).not.toContain("Accept 1 suggestion")
+})
+
+it("allows manual planning when a suggestion refresh fails", async () => {
+  const refresh = await show(Promise.resolve(proposal))
+  await click("Suggest staffing")
+  await click("Publish week")
+  await refresh(Promise.reject(Error("offline")))
+  expect(document.querySelector("dialog")).toBeNull()
+  expect(document.body.textContent).not.toContain("Accept 1 suggestion")
+  vi.mocked(placeVolunteer).mockResolvedValue({ ok: true, version: 4 })
+  await click("Choose Bartender")
+  await click("Robin")
+  expect(placeVolunteer).toHaveBeenCalledOnce()
+})
+
+it("returns focus to Suggest staffing when the reviewed Wish changes", async () => {
+  const refresh = await show(Promise.resolve(proposal))
+  await click("Suggest staffing")
+  await click("Publish week")
+  button("Accept the suggestions and publish").focus()
+  await refresh(Promise.resolve([{ ...proposal[0], answer: "can" }]))
+  expect(document.activeElement).toBe(button("Suggest staffing"))
+})
+
+it("leaves focus elsewhere when the publication question becomes stale", async () => {
+  const refresh = await show(Promise.resolve(proposal))
+  await click("Publish week")
+  const other = button("Robin")
+  other.focus()
+  await refresh(Promise.resolve([]))
+  expect(document.querySelector("dialog")).toBeNull()
+  expect(document.activeElement).toBe(other)
 })
