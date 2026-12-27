@@ -6,6 +6,7 @@ import {
   Fragment,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -94,6 +95,11 @@ import { PhoneDays, usePhone } from "./PhoneDays"
 import { PlacementTimes } from "./PlacementTimes"
 import { ReportProblem } from "./ReportProblem"
 import { SkjenkerCount } from "./SkjenkerCount"
+import {
+  type ExpectedChange,
+  OperationsContext,
+  type SaveResult,
+} from "./WeekOperations"
 
 type Failure = {
   code: string
@@ -232,7 +238,16 @@ export function Board({
   const [filters, setFilters] = useState<PoolFilter[]>([])
   const [focus, setFocus] = useState<BoardFocus | null>(null)
   const [search, setSearch] = useState("")
-  const [pending, startTransition] = useTransition()
+  const [saving, startTransition] = useTransition()
+  const operations = useContext(OperationsContext)
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const pending = saving || !!operations?.blocked
   const [reportOpen, setReportOpen] = useState(false)
   // Publishing a draft week with free places asks about the suggestions first.
   const [publishAsk, setPublishAsk] = useState<string | null>(null)
@@ -460,20 +475,28 @@ export function Board({
   }
 
   function run(
-    action: () => Promise<ActionResult>,
+    action: () => Promise<SaveResult>,
     // When Personal asks the leader to confirm: who, and how to place them anyway.
     confirmAs?: Omit<Confirm, "reasons">,
-    keepSelected = false,
+    {
+      keepSelected,
+      expected,
+    }: { keepSelected?: boolean; expected?: ExpectedChange } = {},
   ) {
+    const finish = operations?.begin(groupName, expected)
+    if (finish === null) return
     setFailure(null)
     startTransition(async () => {
-      let answer: ActionResult
+      let answer: SaveResult
       try {
         answer = await action()
       } catch {
-        // The browser didn't reach the website. Keep the board as it is: a refresh
-        // would leave the page too.
-        setFailure({ code: "unavailable", data: {} })
+        answer = { ok: false, code: "unavailable", data: {} }
+      }
+      finish?.(answer, mounted.current && !!confirmAs)
+      if (!mounted.current || "skipped" in answer) return
+      if (!answer.ok && answer.code === "unavailable" && finish) {
+        setQualifying(null)
         return
       }
       if (answer.ok) {
@@ -493,7 +516,7 @@ export function Board({
         if (answer.code === "wish_changed") setChosen(null)
         setFailure({ code: answer.code, data: answer.data })
       }
-      router.refresh()
+      if (!finish) router.refresh()
     })
   }
 
@@ -633,7 +656,11 @@ export function Board({
     run(
       async () => {
         const answer = await save()
-        if (answer.ok || answer.code !== "absence_approval_required")
+        if (
+          !mounted.current ||
+          answer.ok ||
+          answer.code !== "absence_approval_required"
+        )
           return answer
         const place = shift.places.find(p => p.place_id === placeId)
         if (!place) return answer
@@ -644,12 +671,16 @@ export function Board({
           target,
           volunteerId,
         )
-        return approved.ok ? save() : approved
+        if (!approved.ok) return approved
+        if (!mounted.current)
+          return { skipped: "placementSkipped", version: approved.version }
+        return save()
       },
       {
         name,
         confirm: () => placeOn(placeId, volunteerId, true),
       },
+      { expected: { placeId, volunteerId } },
     )
   }
 
@@ -780,25 +811,41 @@ export function Board({
       return
     if (andPublish && publishAsk !== question) return
     setPublishAsk(null)
-    run(async () => {
-      if (week.state === "published" && suggestions.some(s => !s.ask_revision))
-        return { ok: false as const, code: "wish_changed", data: {}, placed: 0 }
-      const placed = await acceptSuggestions({
-        pairs: suggestions.map(s => ({
-          placeId: s.place_id,
-          volunteerId: s.volunteer_id,
-          ...(s.ask_revision && { askRevision: s.ask_revision }),
-        })),
-        version: week.version,
-      })
-      if (!andPublish || !placed.ok) return placed
-      return publishWeek(placed.version ?? week.version)
-    })
+    run(
+      async () => {
+        if (
+          week.state === "published" &&
+          suggestions.some(s => !s.ask_revision)
+        )
+          return {
+            ok: false as const,
+            code: "wish_changed",
+            data: {},
+            placed: 0,
+          }
+        const placed = await acceptSuggestions({
+          pairs: suggestions.map(s => ({
+            placeId: s.place_id,
+            volunteerId: s.volunteer_id,
+            ...(s.ask_revision && { askRevision: s.ask_revision }),
+          })),
+          version: week.version,
+        })
+        if (!andPublish || !placed.ok) return placed
+        if (!mounted.current)
+          return { skipped: "publicationSkipped", version: placed.version }
+        return publishWeek(placed.version ?? week.version)
+      },
+      undefined,
+      andPublish ? { expected: { state: "published" } } : {},
+    )
   }
 
   function publish() {
     setPublishAsk(null)
-    run(() => publishWeek(week.version))
+    run(() => publishWeek(week.version), undefined, {
+      expected: { state: "published" },
+    })
   }
 
   function publishWeek(version: number) {
@@ -1282,13 +1329,16 @@ export function Board({
               )
                 return
               if (week.state === "published") {
-                run(() =>
-                  setWeekState({
-                    groupId: week.group_id,
-                    week: week.week_start,
-                    publish: false,
-                    version: week.version,
-                  }),
+                run(
+                  () =>
+                    setWeekState({
+                      groupId: week.group_id,
+                      week: week.week_start,
+                      publish: false,
+                      version: week.version,
+                    }),
+                  undefined,
+                  { expected: { state: "draft" } },
                 )
               } else if (summary.free > 0 && hints.length > 0) {
                 setPublishAsk(question ?? null)
@@ -1399,7 +1449,7 @@ export function Board({
                   ...patch,
                 }),
               undefined,
-              true,
+              { keepSelected: true },
             )
           }
           onTrains={(kind, on) =>
@@ -1412,7 +1462,7 @@ export function Board({
                   takesTrainees: on,
                 }),
               undefined,
-              true,
+              { keepSelected: true },
             )
           }
           onChange={(kind, status) => {
@@ -1442,12 +1492,12 @@ export function Board({
                       status,
                     }),
               undefined,
-              true,
+              { keepSelected: true },
             )
           }}
         />
       )}
-      {pending && (
+      {(saving || operations?.saving) && (
         <p
           aria-live="polite"
           className={
@@ -1702,11 +1752,18 @@ export function Board({
                                               " · " +
                                               shiftName(shift),
                                           )) &&
-                                        run(() =>
-                                          removePlacement({
-                                            placementId: p.placement_id,
-                                            version: week.version,
-                                          }),
+                                        run(
+                                          () =>
+                                            removePlacement({
+                                              placementId: p.placement_id,
+                                              version: week.version,
+                                            }),
+                                          undefined,
+                                          {
+                                            expected: {
+                                              remove: p.placement_id,
+                                            },
+                                          },
                                         )
                                       }
                                       className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"

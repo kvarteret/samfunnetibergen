@@ -6,21 +6,27 @@ import { expect, it, onTestFinished, vi } from "vitest"
 import en from "@/messages/en.json"
 import {
   acceptSuggestions,
+  approveSimultaneousWork,
   movePlacement,
   placeVolunteer,
   removePlacement,
   setQualification,
   setWeekState,
 } from "../actions/board"
+import { checkWeek } from "../actions/checkWeek"
 import { poolMemberSchema, type Suggestion, weekSchema } from "../domain/types"
 import { Board } from "./Board"
+import { WeekOperations } from "./WeekOperations"
 
+vi.mock("../actions/checkWeek", () => ({ checkWeek: vi.fn() }))
 vi.mock("@/i18n/navigation", () => ({
+  Link: "a",
   useRouter: () => ({ refresh: vi.fn() }),
   usePathname: () => "/skiftlista",
 }))
 vi.mock("../actions/board", () => ({
   acceptSuggestions: vi.fn(),
+  approveSimultaneousWork: vi.fn(),
   movePlacement: vi.fn(),
   placeVolunteer: vi.fn(),
   removePlacement: vi.fn(),
@@ -92,10 +98,11 @@ async function show(
   suggestionRequest: Promise<Suggestion[]> = Promise.resolve([]),
   volunteers = pool,
   data = week,
+  phone = false,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   vi.stubGlobal("matchMedia", () => ({
-    matches: false,
+    matches: phone,
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }))
@@ -120,31 +127,49 @@ async function show(
     vi.resetAllMocks()
     vi.unstubAllGlobals()
   })
-  async function refresh(request: Promise<Suggestion[]>, current = data) {
-    await act(async () =>
+  function visit(
+    data: typeof week | null,
+    session = "first",
+    groups = [7, 8],
+    request = suggestionRequest,
+  ) {
+    return act(async () =>
       root.render(
         <NextIntlClientProvider
           locale="en"
           messages={en}
           timeZone="Europe/Oslo"
         >
-          <Board
-            groupName="Stjernesalen"
-            week={current}
-            pool={volunteers}
-            suggestionRequest={request}
-            initiallyShown={false}
-            rememberBar={false}
-            now={Date.parse(monday)}
-            today={monday}
-            explicitWeek={false}
-          />
+          <WeekOperations
+            key={session}
+            session={session}
+            week={data}
+            groups={groups}
+          >
+            {data && (
+              <Board
+                key={`${data.group_id}-${data.week_start}`}
+                groupName="Stjernesalen"
+                week={data}
+                pool={volunteers}
+                suggestionRequest={request}
+                initiallyShown={false}
+                rememberBar={false}
+                now={Date.parse(monday)}
+                today={monday}
+                explicitWeek={false}
+              />
+            )}
+          </WeekOperations>
         </NextIntlClientProvider>,
       ),
     )
   }
-  await refresh(suggestionRequest)
-  return refresh
+  await visit(data)
+  function refresh(request: Promise<Suggestion[]>, current = data) {
+    return visit(current, "first", [7, 8], request)
+  }
+  return { visit, refresh }
 }
 function button(label: string) {
   const buttons = [...document.querySelectorAll("button")].filter(
@@ -369,13 +394,316 @@ it("returns the displayed published Week to draft", async () => {
   })
 })
 
+const nextWeek = { ...week, week_start: "2026-12-21" }
+it("checks a lost publication only after the attempt settles, even across a failed load", async () => {
+  const reply = Promise.withResolvers<never>()
+  vi.mocked(setWeekState).mockReturnValueOnce(reply.promise)
+  vi.mocked(checkWeek).mockResolvedValue(5)
+  const { visit } = await show()
+  await click("Publish week")
+  await visit(nextWeek)
+  expect(button("Publish week").disabled).toBe(false)
+  await visit(null)
+  await visit({ ...week })
+  expect(button("Publish week").disabled).toBe(true)
+  expect(checkWeek).not.toHaveBeenCalled()
+  await act(async () => reply.reject(new Error("lost")))
+  expect(checkWeek).toHaveBeenCalledExactlyOnceWith("first", 7, monday)
+  await visit({ ...week, version: 4 })
+  expect(button("Publish week").disabled).toBe(true)
+  await visit({ ...week, state: "published", version: 5 })
+  expect(button("Back to draft").disabled).toBe(false)
+  expect(document.body.textContent).toContain("The week is published.")
+  expect(setWeekState).toHaveBeenCalledTimes(1)
+})
+
+it("links back after a Personal timeout and only permits an explicit fresh retry", async () => {
+  const reply =
+    Promise.withResolvers<Awaited<ReturnType<typeof removePlacement>>>()
+  vi.mocked(removePlacement)
+    .mockReturnValueOnce(reply.promise)
+    .mockResolvedValueOnce({ ok: false, code: "week_changed", data: {} })
+  vi.mocked(checkWeek).mockResolvedValueOnce(null).mockResolvedValueOnce(4)
+  const { visit } = await show()
+  await click("Remove Ada")
+  await visit(nextWeek)
+  await act(async () =>
+    reply.resolve({ ok: false, code: "unavailable", data: {} }),
+  )
+  const link = document.querySelector("a")
+  expect(link?.getAttribute("href")).toBe("/skiftlista?bar=7&uke=2026-12-14")
+  expect(link?.textContent).toContain("Stjernesalen")
+  expect(button("Publish week").disabled).toBe(false)
+  await visit(week)
+  expect(button("Publish week").disabled).toBe(true)
+  await click("Check again")
+  await visit({ ...week, version: 4 })
+  expect(removePlacement).toHaveBeenCalledTimes(1)
+  await click("Remove Ada")
+  expect(removePlacement).toHaveBeenLastCalledWith({
+    placementId: 20,
+    version: 4,
+  })
+  expect(document.body.textContent).toContain("Someone else changed")
+})
+
+it("never reconciles against a fallback Bar or carries an attempt across sessions", async () => {
+  const reply = Promise.withResolvers<never>()
+  vi.mocked(setWeekState).mockReturnValueOnce(reply.promise)
+  const { visit } = await show()
+  await click("Publish week")
+  await visit({ ...week, group_id: 8 }, "first", [8])
+  await act(async () => reply.reject(new Error("lost")))
+  expect(document.querySelector("a[href*=bar]")).toBeNull()
+  expect(button("Publish week").disabled).toBe(false)
+  await visit(week, "second")
+  expect(button("Publish week").disabled).toBe(false)
+  expect(checkWeek).not.toHaveBeenCalled()
+})
+
+it("shows a matching Placement without attributing it, replaying it or offering undo", async () => {
+  vi.mocked(placeVolunteer).mockRejectedValueOnce(new Error("reply lost"))
+  vi.mocked(checkWeek).mockResolvedValueOnce(2).mockResolvedValueOnce(4)
+  const { visit } = await show()
+  await click("Robin")
+  await click("Place Robin as Bartender")
+  expect(button("Publish week").disabled).toBe(true)
+  await click("Check again")
+  const fresh = structuredClone(week)
+  fresh.version = 4
+  const [first, second] = fresh.shifts[0].places
+  second.placements = [
+    {
+      ...first.placements[0],
+      place_id: 12,
+      placement_id: 33,
+      volunteer_id: 9,
+      name: "Robin",
+    },
+  ]
+  await visit(fresh)
+  expect(button("Remove Robin").disabled).toBe(false)
+  expect(document.body.textContent).toContain("Robin is in that place.")
+  expect(document.body.textContent).not.toMatch(/undo|you placed|you saved/i)
+  expect(placeVolunteer).toHaveBeenCalledTimes(1)
+  await visit({ ...week })
+  expect(button("Publish week").disabled).toBe(true)
+})
+
+it("does not continue to publication after sign-out during acceptance", async () => {
+  const reply =
+    Promise.withResolvers<Awaited<ReturnType<typeof acceptSuggestions>>>()
+  vi.mocked(acceptSuggestions).mockReturnValueOnce(reply.promise)
+  const { visit } = await show(Promise.resolve(proposal))
+  await click("Publish week")
+  await click("Show suggestions first")
+  await click("Publish week")
+  await click("Accept the suggestions and publish")
+  expect(acceptSuggestions).toHaveBeenCalledTimes(1)
+  await visit(null, "signed-out")
+  await visit(week, "second")
+  await act(async () => reply.resolve({ ok: true, version: 4, placed: 1 }))
+  expect(setWeekState).not.toHaveBeenCalled()
+  expect(checkWeek).not.toHaveBeenCalled()
+  expect(button("Publish week").disabled).toBe(false)
+})
+
+it("keeps an undelivered request locked until the unchanged Week is checked", async () => {
+  vi.mocked(setWeekState)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ ok: true, version: 4 })
+  vi.mocked(checkWeek).mockResolvedValueOnce(3)
+  const { visit } = await show()
+  await click("Publish week")
+  expect(button("Remove Ada").disabled).toBe(true)
+  expect(button("Publish week").disabled).toBe(true)
+  expect(document.body.textContent).not.toContain(en.Skiftlista.actions.working)
+  await visit({ ...week })
+  expect(document.body.textContent).toContain("The week is a draft.")
+  expect(setWeekState).toHaveBeenCalledTimes(1)
+  await click("Publish week")
+  expect(setWeekState).toHaveBeenCalledTimes(2)
+  expect(setWeekState).toHaveBeenLastCalledWith({
+    groupId: 7,
+    week: monday,
+    publish: true,
+    version: 3,
+  })
+})
+
+it("keeps the saved suggestions and checks the interrupted publication on return", async () => {
+  const reply =
+    Promise.withResolvers<Awaited<ReturnType<typeof acceptSuggestions>>>()
+  vi.mocked(acceptSuggestions).mockReturnValueOnce(reply.promise)
+  vi.mocked(checkWeek).mockResolvedValueOnce(3).mockResolvedValueOnce(4)
+  const { visit } = await show(Promise.resolve(proposal))
+  await click("Publish week")
+  await click("Show suggestions first")
+  await click("Publish week")
+  await click("Accept the suggestions and publish")
+  await visit(nextWeek)
+  await act(async () => reply.resolve({ ok: true, version: 4, placed: 1 }))
+  expect(button("Publish week").disabled).toBe(false)
+  expect(document.body.textContent).toContain(
+    "Suggestions saved. Publication was not sent.",
+  )
+  expect(document.querySelector("a")?.getAttribute("href")).toBe(
+    "/skiftlista?bar=7&uke=2026-12-14",
+  )
+  expect(document.querySelector("a")?.textContent).toContain("Stjernesalen")
+  expect(checkWeek).not.toHaveBeenCalled()
+  await visit(week)
+  expect(button("Publish week").disabled).toBe(true)
+  await click("Check again")
+  const fresh = structuredClone(week)
+  fresh.version = 4
+  const [first, second] = fresh.shifts[0].places
+  second.placements = [
+    {
+      ...first.placements[0],
+      place_id: 12,
+      placement_id: 33,
+      volunteer_id: 9,
+      name: "Robin",
+    },
+  ]
+  await visit(fresh)
+  expect(button("Remove Robin").disabled).toBe(false)
+  expect(document.body.textContent).toContain("The week is a draft.")
+  expect(button("Publish week").disabled).toBe(false)
+  expect(setWeekState).not.toHaveBeenCalled()
+  expect(acceptSuggestions).toHaveBeenCalledTimes(1)
+})
+
+it("requires a fresh choice after a late confirmation without carrying the override", async () => {
+  const reply =
+    Promise.withResolvers<Awaited<ReturnType<typeof placeVolunteer>>>()
+  vi.mocked(placeVolunteer)
+    .mockReturnValueOnce(reply.promise)
+    .mockResolvedValueOnce({ ok: true, version: 5 })
+  vi.mocked(checkWeek).mockResolvedValueOnce(4)
+  const { visit } = await show()
+  await click("Robin")
+  await click("Place Robin as Bartender")
+  await visit(nextWeek)
+  await act(async () =>
+    reply.resolve({
+      ok: false,
+      code: "confirmation_required",
+      data: {
+        reasons: [{ code: "not_qualified", data: { place_kind: "skjenker" } }],
+      },
+    }),
+  )
+  expect(button("Publish week").disabled).toBe(false)
+  expect(document.body.textContent).toContain("A change needs confirmation.")
+  expect(document.querySelector("a")?.textContent).toContain("Stjernesalen")
+  expect(document.querySelector("a")?.getAttribute("href")).toBe(
+    "/skiftlista?bar=7&uke=2026-12-14",
+  )
+  await visit({ ...week, group_id: 8 }, "first", [8])
+  expect(document.querySelector("a")).toBeNull()
+  await visit(week)
+  expect(checkWeek).toHaveBeenCalledExactlyOnceWith("first", 7, monday)
+  expect(button("Publish week").disabled).toBe(true)
+  await visit({ ...week, version: 4 })
+  expect(document.querySelector("dialog[open]")).toBeNull()
+  expect(placeVolunteer).toHaveBeenCalledTimes(1)
+  await click("Robin")
+  await click("Place Robin as Bartender")
+  expect(placeVolunteer).toHaveBeenLastCalledWith({
+    placeId: 12,
+    volunteerId: 9,
+    override: false,
+    version: 4,
+  })
+})
+
+it.each(["desktop", "phone"])(
+  "reports an interrupted Placement after approval on %s and requires a fresh choice",
+  async layout => {
+    const phone = layout === "phone"
+    const data = structuredClone(week)
+    if (phone) {
+      data.state = "published"
+      data.shifts[0].places[0].placements[0].absent = true
+      data.shifts[0].previous_wishes = [9]
+    }
+    const approval =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof approveSimultaneousWork>>
+      >()
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    )
+    vi.mocked(placeVolunteer)
+      .mockResolvedValueOnce({
+        ok: false,
+        code: "absence_approval_required",
+        data: {},
+      })
+      .mockResolvedValueOnce({ ok: true, version: 6 })
+    vi.mocked(approveSimultaneousWork).mockReturnValueOnce(approval.promise)
+    vi.mocked(checkWeek).mockResolvedValueOnce(5)
+    const { visit } = await show(Promise.resolve([]), pool, data, phone)
+    async function choose() {
+      if (phone) {
+        const replace = [...document.querySelectorAll("button")].find(b =>
+          (b.getAttribute("aria-label") ?? b.textContent).includes(
+            "Replacing Ada",
+          ),
+        )
+        if (!replace) throw Error("Missing replacement button")
+        await act(async () => replace.click())
+        await click("Robin")
+      } else {
+        await click("Robin")
+        await click("Place Robin as Bartender")
+      }
+    }
+    await choose()
+    expect(approveSimultaneousWork).toHaveBeenCalledTimes(1)
+    await visit(nextWeek)
+    await act(async () => approval.resolve({ ok: true, version: null }))
+    expect(document.body.textContent).toContain(
+      "Approval saved. The requested placement was not saved.",
+    )
+    const link = document.querySelector("a")
+    expect(link?.getAttribute("href")).toBe("/skiftlista?bar=7&uke=2026-12-14")
+    expect(link?.textContent).toContain("Stjernesalen")
+    expect(checkWeek).not.toHaveBeenCalled()
+    await visit({ ...nextWeek, group_id: 8 }, "first", [8])
+    expect(document.querySelector("a")).toBeNull()
+    await visit(data)
+    expect(checkWeek).toHaveBeenCalledExactlyOnceWith("first", 7, monday)
+    await visit({ ...data, version: 4 })
+    expect(document.body.textContent).toContain("Check again")
+    await visit({ ...data, version: 5 })
+    expect(document.body.textContent).toContain(
+      en.Skiftlista.recovery.different,
+    )
+    expect(placeVolunteer).toHaveBeenCalledTimes(1)
+    await choose()
+    expect(placeVolunteer).toHaveBeenCalledTimes(2)
+    expect(placeVolunteer).toHaveBeenLastCalledWith({
+      placeId: phone ? 10 : 12,
+      volunteerId: 9,
+      override: false,
+      version: 5,
+    })
+    expect(approveSimultaneousWork).toHaveBeenCalledTimes(1)
+    expect(setWeekState).not.toHaveBeenCalled()
+  },
+)
+
 it.each([
   { answer: "can" as const },
   { role: "trainer" as const },
   { shifts_so_far: 2 },
   { volunteer_id: 8 },
 ])("requires fresh Week review after a changed proposal %o", async change => {
-  const refresh = await show(Promise.resolve(proposal))
+  const { refresh } = await show(Promise.resolve(proposal))
   await click("Suggest staffing")
   await click("Publish week")
   const previous = button("Accept the suggestions and publish")
@@ -407,7 +735,7 @@ it.each([
 })
 
 it("suspends acceptance during refresh and ignores a late Wish", async () => {
-  const refresh = await show(Promise.resolve(proposal))
+  const { refresh } = await show(Promise.resolve(proposal))
   await click("Suggest staffing")
   let resolve!: (value: Suggestion[]) => void
   await refresh(
@@ -434,7 +762,7 @@ it("suspends acceptance during refresh and ignores a late Wish", async () => {
 })
 
 it("retains review only for identical suggestions in the same Week version", async () => {
-  const refresh = await show(Promise.resolve(proposal))
+  const { refresh } = await show(Promise.resolve(proposal))
   await click("Suggest staffing")
   await refresh(Promise.resolve(structuredClone(proposal)))
   expect(button("Accept 1 suggestion").disabled).toBe(false)
@@ -443,7 +771,7 @@ it("retains review only for identical suggestions in the same Week version", asy
 })
 
 it("allows manual planning when a suggestion refresh fails", async () => {
-  const refresh = await show(Promise.resolve(proposal))
+  const { refresh } = await show(Promise.resolve(proposal))
   await click("Suggest staffing")
   await click("Publish week")
   await refresh(Promise.reject(Error("offline")))
@@ -456,7 +784,7 @@ it("allows manual planning when a suggestion refresh fails", async () => {
 })
 
 it("returns focus to Suggest staffing when the reviewed Wish changes", async () => {
-  const refresh = await show(Promise.resolve(proposal))
+  const { refresh } = await show(Promise.resolve(proposal))
   await click("Suggest staffing")
   await click("Publish week")
   button("Accept the suggestions and publish").focus()
@@ -465,7 +793,7 @@ it("returns focus to Suggest staffing when the reviewed Wish changes", async () 
 })
 
 it("leaves focus elsewhere when the publication question becomes stale", async () => {
-  const refresh = await show(Promise.resolve(proposal))
+  const { refresh } = await show(Promise.resolve(proposal))
   await click("Publish week")
   const other = button("Robin")
   other.focus()
@@ -500,7 +828,7 @@ it("keeps the reviewed suggestion's Ask even if the Week has a newer one", async
 
 it("requires fresh review when only the Ask revision changes", async () => {
   const first = { ...proposal[0], ask_revision: "original" }
-  const refresh = await show(Promise.resolve([first]))
+  const { refresh } = await show(Promise.resolve([first]))
   await click("Suggest staffing")
   await click("Publish week")
   const previous = button("Accept the suggestions and publish")

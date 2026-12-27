@@ -5,6 +5,7 @@ import { Board } from "@/features/skiftlista/components/Board"
 import { ShiftNumbers } from "@/features/skiftlista/components/ShiftNumbers"
 import { SkiftlistaNotice } from "@/features/skiftlista/components/SkiftlistaNotice"
 import { WeekHeader } from "@/features/skiftlista/components/WeekHeader"
+import { WeekOperations } from "@/features/skiftlista/components/WeekOperations"
 import { parseWeek, summarize } from "@/features/skiftlista/domain/board"
 import { parseDayLink } from "@/features/skiftlista/domain/dayLink"
 import { loadBoard } from "@/features/skiftlista/server/board"
@@ -57,12 +58,26 @@ export default async function SkiftlistaPage({
     week: parseWeek(link?.day ?? search.uke, today),
   })
 
-  if (load.status !== "ready") return <SkiftlistaNotice kind={load.status} />
-
   const sessionKey = await boardSessionKey()
+  if (load.status !== "ready")
+    return (
+      <WeekOperations
+        key={sessionKey}
+        session={sessionKey}
+        week={null}
+        groups={[]}
+      >
+        <SkiftlistaNotice kind={load.status} />
+      </WeekOperations>
+    )
   const summary = summarize(load.week, load.pool)
   return (
-    <div className="flex w-full flex-col gap-10 pb-12">
+    <WeekOperations
+      key={sessionKey}
+      session={sessionKey}
+      week={load.week}
+      groups={load.groups.map(g => g.group_id)}
+    >
       <WeekHeader
         answered={summary.answered}
         group={load.group}
@@ -90,6 +105,6 @@ export default async function SkiftlistaPage({
         key={`numbers-${sessionKey}-${load.week.group_id}`}
         group={load.week.group_id}
       />
-    </div>
+    </WeekOperations>
   )
 }
