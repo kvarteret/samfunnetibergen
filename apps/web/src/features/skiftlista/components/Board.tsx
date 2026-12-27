@@ -190,14 +190,32 @@ export function Board({
   const result =
     proposal?.request === suggestionRequest ? proposal.data : undefined
   const hints = result ?? []
-  const [selection, setSelected] = useState<SelectedPlace | null>(null)
+  // Refresh the visible Place without replacing evidence from the first click.
+  const [selection, select] = useState<
+    | (SelectedPlace & {
+        asks: Map<number, string | undefined>
+      })
+    | null
+  >(null)
+  function setSelected(target: SelectedPlace | null) {
+    select(
+      target && {
+        ...target,
+        asks: new Map(
+          target.shift.requested_by.map(id => [
+            id,
+            target.shift.ask_revisions?.[id],
+          ]),
+        ),
+      },
+    )
+  }
   const selected = selection && refreshSelection(week.shifts, selection)
-  if (selected !== selection) setSelected(selected)
-  // The person chosen first, when a leader starts from the pool.
-  // Remember which Asks were visible if a refresh lands between the two clicks.
+  if (selection && selected !== selection)
+    select(selected && { ...selected, asks: selection.asks })
   const [choice, setChosen] = useState<{
     volunteerId: number
-    askedShifts: number[]
+    asks: Map<number, string | undefined>
   } | null>(null)
   const chosen = choice?.volunteerId ?? null
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -283,6 +301,7 @@ export function Board({
         s.answer,
         s.role,
         s.shifts_so_far,
+        s.ask_revision,
       ]),
     ])
   const [reviewed, setReviewed] = useState<string | null>(null)
@@ -560,10 +579,31 @@ export function Board({
       s.places.some(p => p.place_id === placeId),
     )
     if (!shift) return
+    const personFirst = choice?.volunteerId === volunteerId
+    const observed = personFirst ? choice.asks : selection?.asks
+    const key = personFirst ? shift.shift_id : volunteerId
     const fromAsk =
-      shift.requested_by.includes(volunteerId) ||
-      (choice?.volunteerId === volunteerId &&
-        choice.askedShifts.includes(shift.shift_id))
+      observed?.has(key) || shift.requested_by.includes(volunteerId)
+    const current = shift.requested_by.includes(volunteerId)
+      ? shift.ask_revisions?.[volunteerId]
+      : undefined
+    const askRevision = observed?.has(key) ? observed.get(key) : current
+
+    function forgetAsk() {
+      // The next click is a new decision. Keep other Volunteers' evidence.
+      select(previous => {
+        if (!previous || previous.place.place_id !== placeId) return previous
+        const asks = new Map(previous.asks)
+        asks.delete(volunteerId)
+        return { ...previous, asks }
+      })
+    }
+    if (fromAsk && (!askRevision || askRevision !== current)) {
+      forgetAsk()
+      setChosen(null)
+      setFailure({ code: "wish_changed", data: {} })
+      return
+    }
     if (
       member &&
       week.state === "published" &&
@@ -572,14 +612,24 @@ export function Board({
       !window.confirm(t("pool.confirmHistory", { name }))
     )
       return
-    const save = () =>
-      placeVolunteer({
+    // An Ask can arrive between clicks. Keep it if the save fails and the
+    // Planner retries from the same selection.
+    if (!override && askRevision && observed && !observed.has(key)) {
+      const asks = new Map(observed).set(key, askRevision)
+      if (personFirst) setChosen({ ...choice, asks })
+      else if (selection) select({ ...selection, asks })
+    }
+    const save = async () => {
+      const result = await placeVolunteer({
         placeId,
         volunteerId,
         override,
-        ...(fromAsk && { fromAsk: true }),
+        ...(fromAsk && { fromAsk: true, askRevision }),
         version: week.version,
       })
+      if (!result.ok && result.code === "wish_changed") forgetAsk()
+      return result
+    }
     run(
       async () => {
         const answer = await save()
@@ -731,10 +781,13 @@ export function Board({
     if (andPublish && publishAsk !== question) return
     setPublishAsk(null)
     run(async () => {
+      if (week.state === "published" && suggestions.some(s => !s.ask_revision))
+        return { ok: false as const, code: "wish_changed", data: {}, placed: 0 }
       const placed = await acceptSuggestions({
         pairs: suggestions.map(s => ({
           placeId: s.place_id,
           volunteerId: s.volunteer_id,
+          ...(s.ask_revision && { askRevision: s.ask_revision }),
         })),
         version: week.version,
       })
@@ -834,9 +887,16 @@ export function Board({
                 ? null
                 : {
                     volunteerId: member.volunteer_id,
-                    askedShifts: week.shifts
-                      .filter(s => s.requested_by.includes(member.volunteer_id))
-                      .map(s => s.shift_id),
+                    asks: new Map(
+                      week.shifts
+                        .filter(s =>
+                          s.requested_by.includes(member.volunteer_id),
+                        )
+                        .map(s => [
+                          s.shift_id,
+                          s.ask_revisions?.[member.volunteer_id],
+                        ]),
+                    ),
                   },
             )
           }}

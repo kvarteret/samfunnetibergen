@@ -53,6 +53,7 @@ export async function approveSimultaneousWork(
 
 export async function placeVolunteer(input: {
   fromAsk?: boolean
+  askRevision?: string
   placeId: number
   volunteerId: number
   override: boolean
@@ -66,6 +67,7 @@ export async function placeVolunteer(input: {
         volunteer_id: input.volunteerId,
         override: input.override,
         ...(input.fromAsk && { from_ask: true }),
+        ...(input.askRevision && { ask_revision: input.askRevision }),
       },
       version: input.version,
     }),
@@ -118,7 +120,7 @@ export async function removePlace(input: {
  * returned. Stops at the first refusal, so the leader sees what is left.
  */
 export async function acceptSuggestions(input: {
-  pairs: { placeId: number; volunteerId: number }[]
+  pairs: { placeId: number; volunteerId: number; askRevision?: string }[]
   version: number
 }): Promise<ActionResult & { placed: number }> {
   let version = input.version
@@ -136,6 +138,7 @@ export async function acceptSuggestions(input: {
           volunteer_id: pair.volunteerId,
           override: false,
           from_suggestion: true,
+          ...(pair.askRevision && { ask_revision: pair.askRevision }),
         },
         version,
       },

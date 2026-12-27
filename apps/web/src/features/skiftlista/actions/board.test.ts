@@ -67,3 +67,27 @@ it("sends an Ask precondition only when relying on an Ask, even on override", as
     override: true,
   })
 })
+
+it("passes the observed Ask to Personal on overrides and suggestions", async () => {
+  const call = vi
+    .mocked(callShifts)
+    .mockReset()
+    .mockResolvedValue({ ok: true, data: undefined, version: 5 })
+  const pair = { placeId: 1, volunteerId: 9, askRevision: "original" }
+  await placeVolunteer({ ...pair, fromAsk: true, version: 4, override: true })
+  await acceptSuggestions({ pairs: [pair], version: 4 })
+  expect(call.mock.calls.map(args => args[2]?.body)).toEqual([
+    {
+      volunteer_id: 9,
+      override: true,
+      from_ask: true,
+      ask_revision: "original",
+    },
+    {
+      volunteer_id: 9,
+      override: false,
+      from_suggestion: true,
+      ask_revision: "original",
+    },
+  ])
+})

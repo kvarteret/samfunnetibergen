@@ -515,6 +515,7 @@ it("refreshes a withdrawn Ask and permits a new manual choice", async () => {
   const data = structuredClone(week)
   data.state = "published"
   data.shifts[0].requested_by = [9]
+  data.shifts[0].ask_revisions = { 9: "original" }
   vi.mocked(placeVolunteer)
     .mockResolvedValueOnce({
       ok: false,
@@ -531,6 +532,7 @@ it("refreshes a withdrawn Ask and permits a new manual choice", async () => {
     version: 3,
     override: false,
     fromAsk: true,
+    askRevision: "original",
   })
   expect(router.refresh).toHaveBeenCalledOnce()
   expect(host.textContent).toContain("Interest in this shift has changed")
@@ -547,25 +549,88 @@ it("refreshes a withdrawn Ask and permits a new manual choice", async () => {
   })
 })
 
-it("remembers the Ask when the board refreshes after choosing the person first", async () => {
+function withAsk(revision = "original") {
   const data = structuredClone(week)
   data.state = "published"
   data.shifts[0].requested_by = [9]
-  vi.mocked(placeVolunteer).mockResolvedValueOnce({
-    ok: false,
-    code: "wish_changed",
-    data: {},
-  })
-  await show(data)
-  await click("More options")
-  await click("Full planning")
+  data.shifts[0].ask_revisions = { 9: revision }
+  return data
+}
+
+it.each([
+  ["person", "withdrawn"],
+  ["person", "replaced"],
+  ["place", "withdrawn"],
+  ["place", "replaced"],
+])(
+  "requires a fresh %s-first choice after the Ask is %s",
+  async (order, change) => {
+    vi.mocked(placeVolunteer).mockResolvedValue({ ok: true, version: 4 })
+    await show(withAsk())
+    const person = order === "person"
+    if (person) {
+      await click("More options")
+      await click("Full planning")
+      await click("Robin")
+    } else await click("Replacing Ada")
+    const refreshed = withAsk("new")
+    if (change === "withdrawn") {
+      refreshed.shifts[0].requested_by = []
+      refreshed.shifts[0].ask_revisions = {}
+    }
+    await show(refreshed)
+    await click(person ? "Place Robin as" : "Robin")
+    expect(placeVolunteer).not.toHaveBeenCalled()
+    expect(host.textContent).toContain("Interest in this shift has changed")
+    await click("Robin")
+    if (person) await click("Place Robin as")
+    expect(placeVolunteer).toHaveBeenCalledExactlyOnceWith({
+      placeId: 10,
+      volunteerId: 9,
+      version: 3,
+      override: false,
+      ...(change === "replaced" && { fromAsk: true, askRevision: "new" }),
+    })
+  },
+)
+
+it("keeps the original Ask across approval while a replacement arrives", async () => {
+  vi.mocked(placeVolunteer)
+    .mockResolvedValueOnce({
+      ok: false,
+      code: "absence_approval_required",
+      data: {},
+    })
+    .mockResolvedValueOnce({ ok: false, code: "wish_changed", data: {} })
+  let finish!: () => void
+  vi.mocked(approveSimultaneousWork).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = () => resolve({ ok: true, version: null })
+      }),
+  )
+  await show(withAsk())
+  await click("Replacing Ada")
   await click("Robin")
-  const refreshed = structuredClone(data)
-  refreshed.shifts[0].requested_by = []
+  await show(withAsk("new"))
+  await act(async () => finish())
+  expect(placeVolunteer).toHaveBeenCalledTimes(2)
+  for (const [request] of vi.mocked(placeVolunteer).mock.calls)
+    expect(request.askRevision).toBe("original")
+  expect(host.textContent).toContain("Interest in this shift has changed")
+})
+
+it("keeps a Place when only another Ask changes", async () => {
+  vi.mocked(placeVolunteer).mockResolvedValue({ ok: true, version: 4 })
+  await show(withAsk())
+  await click("Replacing Ada")
+  const refreshed = withAsk()
+  refreshed.shifts[0].requested_by.push(8)
+  refreshed.shifts[0].ask_revisions = { 9: "original", 8: "other" }
   await show(refreshed)
-  await click("Place Robin as")
+  await click("Robin")
   expect(placeVolunteer).toHaveBeenCalledWith(
-    expect.objectContaining({ fromAsk: true }),
+    expect.objectContaining({ askRevision: "original" }),
   )
 })
 
@@ -649,3 +714,121 @@ for (const layout of ["phone", "desktop"]) {
     expect(setPlacementTimes).not.toHaveBeenCalled()
   })
 }
+
+it("keeps the original Ask when a replacement arrives during confirmation", async () => {
+  const original = HTMLDialogElement.prototype.showModal
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  onTestFinished(() => {
+    HTMLDialogElement.prototype.showModal = original
+  })
+  vi.mocked(placeVolunteer)
+    .mockResolvedValueOnce({
+      ok: false,
+      code: "confirmation_required",
+      data: {
+        reasons: [{ code: "not_qualified", data: { place_kind: "skjenker" } }],
+      },
+    })
+    .mockResolvedValueOnce({ ok: false, code: "wish_changed", data: {} })
+  await show(withAsk())
+  await click("Replacing Ada")
+  await click("Robin")
+  await show(withAsk("new"))
+  await click("Place anyway")
+  expect(placeVolunteer).toHaveBeenLastCalledWith({
+    placeId: 10,
+    volunteerId: 9,
+    version: 3,
+    override: true,
+    fromAsk: true,
+    askRevision: "original",
+  })
+  expect(host.textContent).toContain("Interest in this shift has changed")
+})
+
+it("will not turn an Ask without revision evidence into a manual Placement", async () => {
+  const data = withAsk()
+  delete data.shifts[0].ask_revisions
+  await show(data)
+  await click("Replacing Ada")
+  await click("Robin")
+  expect(placeVolunteer).not.toHaveBeenCalled()
+  expect(host.textContent).toContain("Interest in this shift has changed")
+})
+
+it.each([
+  ["place", "withdrawn"],
+  ["place", "replaced"],
+  ["person", "withdrawn"],
+  ["person", "replaced"],
+])(
+  "retains the dispatched Ask on a %s-first retry after it is %s",
+  async (order, change) => {
+    const empty = withAsk()
+    empty.shifts[0].requested_by = []
+    empty.shifts[0].ask_revisions = {}
+    vi.mocked(placeVolunteer)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ ok: true, version: 4 })
+    await show(empty)
+    const person = order === "person"
+    if (person) {
+      await click("More options")
+      await click("Full planning")
+      await click("Robin")
+    } else await click("Replacing Ada")
+    await show(withAsk())
+    const finish = person ? "Place Robin as" : "Robin"
+    await click(finish)
+    const placement = {
+      placeId: 10,
+      volunteerId: 9,
+      version: 3,
+      override: false,
+    }
+    expect(placeVolunteer).toHaveBeenCalledExactlyOnceWith({
+      ...placement,
+      fromAsk: true,
+      askRevision: "original",
+    })
+    await show(change === "withdrawn" ? structuredClone(empty) : withAsk("new"))
+    await click(finish)
+    expect(placeVolunteer).toHaveBeenCalledOnce()
+    expect(host.textContent).toContain("Interest in this shift has changed")
+    await click("Robin")
+    if (person) await click(finish)
+    expect(placeVolunteer).toHaveBeenCalledTimes(2)
+    expect(placeVolunteer).toHaveBeenLastCalledWith({
+      ...placement,
+      ...(change === "replaced" && { fromAsk: true, askRevision: "new" }),
+    })
+  },
+)
+
+it("closes the Pool when a full Shift gains a Free Place and another Planner fills it", async () => {
+  const full = withAsk()
+  full.shifts[0].places[0].placements[0].absent = false
+  await show(full)
+  await click("Show who asks for the shift")
+  expect(host.querySelector("aside")?.hidden).toBe(false)
+  const free = structuredClone(full)
+  free.version++
+  free.shifts[0].places[0].placements[0].absent = true
+  await show(free)
+  expect(host.querySelector("aside")?.hidden).toBe(false)
+  const filled = structuredClone(free)
+  filled.version++
+  const placements = filled.shifts[0].places[0].placements
+  placements.push({
+    ...placements[0],
+    absent: false,
+    name: "Eva",
+    volunteer_id: 42,
+    placement_id: 33,
+  })
+  await show(filled)
+  expect(host.querySelector("aside")?.hidden).toBe(true)
+  expect(placeVolunteer).not.toHaveBeenCalled()
+})
