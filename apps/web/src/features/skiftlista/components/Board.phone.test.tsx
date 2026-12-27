@@ -594,14 +594,13 @@ it.each([
   },
 )
 
-it("keeps the original Ask across approval while a replacement arrives", async () => {
-  vi.mocked(placeVolunteer)
-    .mockResolvedValueOnce({
-      ok: false,
-      code: "absence_approval_required",
-      data: {},
-    })
-    .mockResolvedValueOnce({ ok: false, code: "wish_changed", data: {} })
+it("stops after approval when the original Ask was replaced", async () => {
+  vi.mocked(placeVolunteer).mockResolvedValueOnce({
+    ok: false,
+    code: "absence_approval_required",
+    data: {},
+  })
+
   let finish!: () => void
   vi.mocked(approveSimultaneousWork).mockImplementationOnce(
     () =>
@@ -614,9 +613,12 @@ it("keeps the original Ask across approval while a replacement arrives", async (
   await click("Robin")
   await show(withAsk("new"))
   await act(async () => finish())
-  expect(placeVolunteer).toHaveBeenCalledTimes(2)
-  for (const [request] of vi.mocked(placeVolunteer).mock.calls)
-    expect(request.askRevision).toBe("original")
+  expect(placeVolunteer).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(placeVolunteer).mock.calls[0][0].askRevision).toBe(
+    "original",
+  )
+  await click("Robin")
+  expect(placeVolunteer).toHaveBeenCalledTimes(1)
   expect(host.textContent).toContain("Interest in this shift has changed")
 })
 

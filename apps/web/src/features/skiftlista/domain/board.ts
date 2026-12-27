@@ -204,14 +204,13 @@ export type SelectedPlace = { place: BoardPlace; shift: BoardShift }
 
 export function refreshSelection(
   shifts: BoardShift[],
-  selected: SelectedPlace,
+  selected: { shiftId: number; placeId: number; free: boolean },
 ): SelectedPlace | null {
-  const shift = shifts.find(s => s.shift_id === selected.shift.shift_id)
+  const shift = shifts.find(s => s.shift_id === selected.shiftId)
   if (!shift || shift.cancelled) return null
-  if (shift === selected.shift) return selected
-  const place = shift.places.find(p => p.place_id === selected.place.place_id)
+  const place = shift.places.find(p => p.place_id === selected.placeId)
   // Opening requests on a full Shift can intentionally select an occupied Place.
-  if (!place || (isFree(selected.place) && !isFree(place))) return null
+  if (!place || (selected.free && !isFree(place))) return null
   return { shift, place }
 }
 

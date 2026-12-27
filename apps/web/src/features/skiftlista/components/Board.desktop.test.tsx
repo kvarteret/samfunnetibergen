@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { NextIntlClientProvider } from "next-intl"
-import { act } from "react"
+import { act, useLayoutEffect } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it, onTestFinished, vi } from "vitest"
 import en from "@/messages/en.json"
@@ -16,6 +16,7 @@ import {
 import { checkWeek } from "../actions/checkWeek"
 import { poolMemberSchema, type Suggestion, weekSchema } from "../domain/types"
 import { Board } from "./Board"
+import { useSelection } from "./useSelection"
 import { WeekOperations } from "./WeekOperations"
 
 vi.mock("../actions/checkWeek", () => ({ checkWeek: vi.fn() }))
@@ -132,6 +133,7 @@ async function show(
     session = "first",
     groups = [7, 8],
     request = suggestionRequest,
+    currentPool = volunteers,
   ) {
     return act(async () =>
       root.render(
@@ -151,7 +153,7 @@ async function show(
                 key={`${data.group_id}-${data.week_start}`}
                 groupName="Stjernesalen"
                 week={data}
-                pool={volunteers}
+                pool={currentPool}
                 suggestionRequest={request}
                 initiallyShown={false}
                 rememberBar={false}
@@ -838,4 +840,336 @@ it("requires fresh review when only the Ask revision changes", async () => {
   expect(document.body.textContent).not.toContain("Accept 1 suggestion")
   expect(acceptSuggestions).not.toHaveBeenCalled()
   expect(setWeekState).not.toHaveBeenCalled()
+})
+
+function pressEscape(target: EventTarget = document) {
+  act(() => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    )
+  })
+}
+
+it.each(["desktop", "phone"])(
+  "replaces a move with Asks and respects text entry on %s",
+  async layout => {
+    const data = structuredClone(week)
+    data.state = "published"
+    data.shifts[0].requested_by = [9]
+    data.shifts[0].ask_revisions = { 9: "first" }
+    await show(undefined, pool, data, layout === "phone")
+    await click("Move Ada")
+    await click("Show who asks")
+    expect(document.body.textContent).not.toContain("Moving Ada")
+    const input = document.querySelector("aside input[placeholder]")
+    if (!input) throw Error("Missing Pool search")
+    pressEscape(input)
+    expect(document.body.textContent).toContain("Selected: Kveld")
+    pressEscape()
+    expect(document.body.textContent).not.toContain("Selected: Kveld")
+    expect(movePlacement).not.toHaveBeenCalled()
+    expect(placeVolunteer).not.toHaveBeenCalled()
+  },
+)
+
+it("replaces a selected Place with a move and forgets a vanished source", async () => {
+  const { visit } = await show()
+  await click("Choose Bartender")
+  await click("Move Ada")
+  expect(document.body.textContent).not.toContain("Selected: Kveld")
+  const fresh = structuredClone(week)
+  fresh.shifts[0].places[0].placements[0].name = "Bob"
+  await visit(fresh)
+  expect(button("Move Bob to Bartender")).toBeTruthy()
+  fresh.shifts[0].places[0].placements = []
+  await visit(structuredClone(fresh))
+  await visit(week)
+  expect(button("Choose Bartender")).toBeTruthy()
+  expect(movePlacement).not.toHaveBeenCalled()
+})
+
+it("forgets a Volunteer removed from the Pool even when they return", async () => {
+  const { visit } = await show()
+  await click("Robin")
+  await visit(week, "first", [7], undefined, [])
+  await visit(week)
+  expect(button("Choose Bartender")).toBeTruthy()
+})
+
+it.each(["version", "occupied", "removed", "Volunteer"])(
+  "dismisses an outdated confirmation after a change to %s",
+  async change => {
+    vi.mocked(placeVolunteer).mockResolvedValueOnce({
+      ok: false,
+      code: "confirmation_required",
+      data: { reasons: [] },
+    })
+    const { visit } = await show()
+    await click("Robin")
+    await click("Place Robin as")
+    expect(button("Place anyway")).toBeTruthy()
+    const fresh = structuredClone(week)
+    const places = fresh.shifts[0].places
+    if (change === "version") fresh.version++
+    if (change === "occupied")
+      places[1].placements = [
+        { ...places[0].placements[0], place_id: 12, placement_id: 30 },
+      ]
+    if (change === "removed") places.pop()
+    await visit(
+      fresh,
+      "first",
+      [7],
+      undefined,
+      change === "Volunteer" ? [] : pool,
+    )
+    expect(document.querySelector("dialog[open]")).toBeNull()
+    expect(placeVolunteer).toHaveBeenCalledTimes(1)
+  },
+)
+
+it.each(["same", "removed"])(
+  "resolves a pending move against the %s source",
+  async source => {
+    vi.mocked(movePlacement)
+      .mockResolvedValueOnce({
+        ok: false,
+        code: "confirmation_required",
+        data: { reasons: [] },
+      })
+      .mockResolvedValueOnce({ ok: true, version: 4 })
+    const { visit } = await show()
+    await click("Move Ada")
+    await click("Move Ada to Bartender")
+    expect(button("Place anyway")).toBeTruthy()
+    const fresh = structuredClone(week)
+    if (source === "removed") fresh.shifts[0].places[0].placements = []
+    await visit(fresh)
+    if (source === "same") {
+      await click("Place anyway")
+      expect(movePlacement).toHaveBeenLastCalledWith({
+        placementId: 20,
+        placeId: 12,
+        exchange: false,
+        override: true,
+        version: 3,
+      })
+    } else {
+      expect(document.querySelector("dialog[open]")).toBeNull()
+      expect(movePlacement).toHaveBeenCalledTimes(1)
+    }
+  },
+)
+
+it("does not reopen a confirmation after Escape while waiting for Personal", async () => {
+  const response =
+    Promise.withResolvers<Awaited<ReturnType<typeof placeVolunteer>>>()
+  vi.mocked(placeVolunteer).mockReturnValueOnce(response.promise)
+  await show()
+  await click("Robin")
+  await click("Place Robin as")
+  pressEscape()
+  await act(async () =>
+    response.resolve({
+      ok: false,
+      code: "confirmation_required",
+      data: { reasons: [] },
+    }),
+  )
+  expect(document.querySelector("dialog[open]")).toBeNull()
+  expect(button("Choose Bartender")).toBeTruthy()
+  expect(placeVolunteer).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ["desktop", "Place", "escape"],
+  ["phone", "Place", "escape"],
+  ["desktop", "Volunteer", "escape"],
+  ["phone", "Volunteer", "escape"],
+  ["desktop", "Volunteer", "removed Place"],
+  ["phone", "Volunteer", "removed Place"],
+  ["desktop", "Place", "removed Volunteer"],
+  ["phone", "Place", "removed Volunteer"],
+  ["desktop", "Place", "before refusal"],
+  ["phone", "Volunteer", "before refusal"],
+  ["desktop", "Volunteer", "changed Ask"],
+  ["phone", "Place", "withdrawn Ask"],
+  ["desktop", "Place", "filled Place"],
+  ["phone", "Volunteer", "changed version"],
+  ["desktop", "Volunteer", "valid"],
+  ["phone", "Place", "valid"],
+])(
+  "checks the %s %s-first choice across Absence approval — %s",
+  async (layout, order, change) => {
+    const data = structuredClone(week)
+    data.state = "published"
+    data.shifts[0].requested_by = [9]
+    data.shifts[0].ask_revisions = { 9: "original" }
+    const approval =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof approveSimultaneousWork>>
+      >()
+    const first =
+      Promise.withResolvers<Awaited<ReturnType<typeof placeVolunteer>>>()
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal("confirm", confirm)
+    vi.mocked(checkWeek).mockResolvedValue(4)
+    vi.mocked(placeVolunteer)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ok: true, version: 4 })
+    vi.mocked(approveSimultaneousWork).mockReturnValueOnce(approval.promise)
+    const phone = layout === "phone"
+    const { visit } = await show(undefined, pool, data, phone)
+    if (order === "Volunteer") {
+      if (phone) {
+        await click("More options")
+        await click("Full planning")
+      }
+      await click("Robin")
+      await click("Place Robin as")
+    } else {
+      await click("Choose Bartender")
+      await click("Robin")
+    }
+    const request = {
+      placeId: 12,
+      volunteerId: 9,
+      version: 3,
+      override: false,
+      fromAsk: true,
+      askRevision: "original",
+    }
+    expect(placeVolunteer).toHaveBeenCalledExactlyOnceWith(request)
+    if (change === "before refusal") pressEscape()
+    await act(async () =>
+      first.resolve({ ok: false, code: "absence_approval_required", data: {} }),
+    )
+    if (change === "before refusal") {
+      expect(confirm).toHaveBeenCalledTimes(phone ? 1 : 0)
+      expect(approveSimultaneousWork).not.toHaveBeenCalled()
+      expect(placeVolunteer).toHaveBeenCalledTimes(1)
+      return
+    }
+    expect(approveSimultaneousWork).toHaveBeenCalledTimes(1)
+    const fresh = structuredClone(data)
+    const shift = fresh.shifts[0]
+    if (change === "escape") pressEscape()
+    if (change === "removed Place") shift.places.pop()
+    if (change === "filled Place")
+      shift.places[1].placements = [
+        { ...shift.places[0].placements[0], placement_id: 22, place_id: 12 },
+      ]
+    if (change === "changed version") fresh.version++
+    if (change === "changed Ask") shift.ask_revisions = { 9: "new" }
+    if (change === "withdrawn Ask") shift.requested_by = []
+    if (change === "valid") {
+      shift.requested_by.push(10)
+      shift.ask_revisions = { 9: "original", 10: "other" }
+    }
+    await visit(
+      fresh,
+      "first",
+      [7],
+      undefined,
+      change === "removed Volunteer" ? [] : pool,
+    )
+    // Restoring identical IDs cannot revive a retired request.
+    if (change !== "valid") await visit(data)
+    await act(async () => approval.resolve({ ok: true, version: null }))
+    if (change === "valid") {
+      expect(placeVolunteer).toHaveBeenCalledTimes(2)
+      expect(placeVolunteer).toHaveBeenLastCalledWith(request)
+      expect(checkWeek).not.toHaveBeenCalled()
+    } else {
+      expect(placeVolunteer).toHaveBeenCalledTimes(1)
+      expect(checkWeek).toHaveBeenCalledExactlyOnceWith("first", 7, monday)
+      expect(document.body.textContent).toContain(
+        en.Skiftlista.recovery.placementSkipped,
+      )
+      await visit({ ...data, version: 4 })
+      expect(document.body.textContent).toContain(
+        en.Skiftlista.recovery.placementSkipped,
+      )
+      expect(placeVolunteer).toHaveBeenCalledTimes(1)
+    }
+  },
+)
+
+it("keeps the original Ask on override but never offers a stale exception", async () => {
+  const data = structuredClone(week)
+  data.state = "published"
+  data.shifts[0].requested_by = [9]
+  data.shifts[0].ask_revisions = { 9: "original" }
+  const confirm = vi.fn(() => true)
+  vi.stubGlobal("confirm", confirm)
+  vi.mocked(placeVolunteer)
+    .mockResolvedValueOnce({
+      ok: false,
+      code: "confirmation_required",
+      data: { reasons: [] },
+    })
+    .mockResolvedValueOnce({
+      ok: false,
+      code: "absence_approval_required",
+      data: {},
+    })
+  const { visit } = await show(undefined, pool, data)
+  await click("Choose Bartender")
+  await click("Robin")
+  const fresh = structuredClone(data)
+  fresh.shifts[0].ask_revisions = { 9: "new" }
+  await visit(fresh)
+  await click("Place anyway")
+  expect(placeVolunteer).toHaveBeenCalledTimes(2)
+  expect(placeVolunteer).toHaveBeenLastCalledWith(
+    expect.objectContaining({ override: true, askRevision: "original" }),
+  )
+  expect(confirm).not.toHaveBeenCalled()
+  expect(approveSimultaneousWork).not.toHaveBeenCalled()
+})
+
+// The Board disables new picks during a save. Exercise the selection
+// boundary directly so even a replacement with identical IDs is fenced.
+it("retires approval on replacement, cancellation and reselection", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const host = document.createElement("div")
+  const root = createRoot(host)
+  onTestFinished(async () => {
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
+  })
+  const members = new Map([[9, pool[0]]])
+  let selection!: ReturnType<typeof useSelection>
+  function Planner() {
+    const current = useSelection(week, members)
+    useLayoutEffect(() => {
+      selection = current
+    })
+    return null
+  }
+  await act(async () => root.render(<Planner />))
+  const choose = () => act(() => selection.chooseMember(9))
+  const start = () => selection.trackPlacement(selection.choice, 12, 9)
+  await choose()
+  const replaced = start()
+  expect(replaced.current()).toBe(true)
+  await act(() =>
+    selection.choosePlace({
+      shift: week.shifts[0],
+      place: week.shifts[0].places[1],
+    }),
+  )
+  await choose()
+  expect(replaced.current()).toBe(false)
+  const cancelled = start()
+  await act(() => selection.cancel())
+  await choose()
+  expect(cancelled.current()).toBe(false)
+  const prior = start()
+  const latest = start()
+  prior.finish()
+  expect(prior.current()).toBe(false)
+  expect(latest.current()).toBe(true)
+  latest.finish()
+  expect(latest.current()).toBe(false)
 })
