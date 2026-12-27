@@ -122,32 +122,49 @@ export async function removePlace(input: {
 export async function acceptSuggestions(input: {
   pairs: { placeId: number; volunteerId: number; askRevision?: string }[]
   version: number
-}): Promise<ActionResult & { placed: number }> {
+}): Promise<ActionResult & { placed: number; lastVersion?: number }> {
   let version = input.version
   let placed = 0
   for (const pair of input.pairs) {
     if (!positive(pair.placeId) || !positive(pair.volunteerId)) {
-      return { ...invalid(), placed }
+      return { ...invalid(), placed, lastVersion: version }
     }
-    const answer: PersonalResult<unknown> = await callShifts(
-      `/places/${pair.placeId}/placements`,
-      null,
-      {
-        method: "POST",
-        body: {
-          volunteer_id: pair.volunteerId,
-          override: false,
-          from_suggestion: true,
-          ...(pair.askRevision && { ask_revision: pair.askRevision }),
+    let answer: PersonalResult<unknown>
+    try {
+      answer = await callShifts<unknown>(
+        `/places/${pair.placeId}/placements`,
+        null,
+        {
+          method: "POST",
+          body: {
+            volunteer_id: pair.volunteerId,
+            override: false,
+            from_suggestion: true,
+            ...(pair.askRevision && { ask_revision: pair.askRevision }),
+          },
+          version,
         },
-        version,
-      },
-    )
-    if (!answer.ok) return { ...result(answer), placed }
+      )
+    } catch {
+      return {
+        ok: false,
+        code: "unavailable",
+        data: {},
+        placed,
+        lastVersion: version,
+      }
+    }
+    if (!answer.ok) return { ...result(answer), placed, lastVersion: version }
     placed += 1
     // The save succeeded. Without its version we must refresh before another write.
     if (answer.version === null) {
-      return { ok: false, code: "week_version_missing", data: {}, placed }
+      return {
+        ok: false,
+        code: "week_version_missing",
+        data: {},
+        placed,
+        lastVersion: version,
+      }
     }
     version = answer.version
   }
