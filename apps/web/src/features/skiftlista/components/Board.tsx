@@ -92,6 +92,7 @@ import { usePool, VolunteerPool } from "./VolunteerPool"
 import {
   type ExpectedChange,
   OperationsContext,
+  type SaveProgress,
   type SaveResult,
 } from "./WeekOperations"
 
@@ -221,6 +222,7 @@ export function Board({
   const [focus, setFocus] = useState<BoardFocus | null>(null)
   const [saving, startTransition] = useTransition()
   const operations = useContext(OperationsContext)
+  if (failure && operations?.published) setFailure(null)
   const mounted = useRef(false)
   useLayoutEffect(() => {
     mounted.current = true
@@ -304,12 +306,15 @@ export function Board({
   }
   const suggestions =
     reviewing && reviewed === reviewKey ? (result ?? null) : null
-  function reviewWeek() {
+  function openWeek() {
     if (compact) {
       setPlanning(true)
       cancel()
       setTiming(null)
     }
+  }
+  function reviewWeek() {
+    openWeek()
     showSuggestions(true)
   }
   const [picked, pick] = useState(requestedDay)
@@ -715,6 +720,7 @@ export function Board({
             data: {},
             placed: 0,
           }
+        showSuggestions(false)
         const placed = await acceptSuggestions({
           pairs: suggestions.map(s => ({
             placeId: s.place_id,
@@ -723,21 +729,72 @@ export function Board({
           })),
           version: week.version,
         })
-        if (!andPublish || !placed.ok) return placed
+        const progress: SaveProgress = {
+          placed: placed.placed,
+          total: suggestions.length,
+          lastVersion: placed.ok
+            ? (placed.version ?? week.version)
+            : (placed.lastVersion ?? week.version),
+          publication: andPublish && placed.placed === suggestions.length,
+        }
+
+        if (!placed.ok) return { ...placed, progress }
+        if (placed.version === null)
+          return { ok: false, code: "week_version_missing", data: {}, progress }
+        if (!andPublish) return placed
         if (!mounted.current)
-          return { skipped: "publicationSkipped", version: placed.version }
-        return publishWeek(placed.version ?? week.version)
+          return {
+            skipped: "publicationSkipped",
+            version: placed.version,
+            progress,
+          }
+        return finishPublication(progress, placed.version)
       },
       undefined,
       andPublish ? { expected: { state: "published" } } : {},
     )
   }
 
+  async function finishPublication(
+    progress: SaveProgress,
+    version: number,
+  ): Promise<SaveResult> {
+    try {
+      const answer = await publishWeek(version)
+      return answer.ok ? answer : { ...answer, progress }
+    } catch {
+      return { ok: false, code: "unavailable", data: {}, progress }
+    }
+  }
+
+  const reviewInstructions = useRef<HTMLParagraphElement>(null)
+  const publication = operations?.publication
+  const [reviewedVersion, setReviewedVersion] = useState<number | null>(null)
+  if (
+    reviewedVersion !== null &&
+    (!publication || compact || reviewedVersion !== week.version)
+  )
+    setReviewedVersion(null)
+  const needsReview =
+    publication &&
+    publication.lastVersion !== week.version &&
+    reviewedVersion !== week.version
+
   function publish() {
     setPublishAsk(null)
-    run(() => publishWeek(week.version), undefined, {
-      expected: { state: "published" },
-    })
+    run(
+      () =>
+        publication
+          ? finishPublication(
+              { ...publication, lastVersion: week.version },
+              week.version,
+            )
+          : publishWeek(week.version),
+      undefined,
+      {
+        expected: { state: "published" },
+      },
+    )
   }
 
   function publishWeek(version: number) {
@@ -939,13 +996,22 @@ export function Board({
             </Button>
           )}
           <Button
+            key={needsReview ? "review" : "publish"}
             disabled={
               pending ||
-              (week.state === "draft" &&
+              (!publication &&
+                week.state === "draft" &&
                 summary.free > 0 &&
                 result === undefined)
             }
-            onClick={() => {
+            onClick={event => {
+              if (needsReview) {
+                if (event.detail === 0) reviewInstructions.current?.focus()
+                openWeek()
+                showSuggestions(false)
+                setReviewedVersion(week.version)
+                return
+              }
               if (
                 phone &&
                 !window.confirm(
@@ -976,7 +1042,7 @@ export function Board({
                   undefined,
                   { expected: { state: "draft" } },
                 )
-              } else if (summary.free > 0 && hints.length > 0) {
+              } else if (!publication && summary.free > 0 && hints.length > 0) {
                 setPublishAsk(question ?? null)
               } else {
                 publish()
@@ -985,13 +1051,27 @@ export function Board({
             size="sm"
             variant={week.state === "draft" ? "default" : "neutral"}
           >
-            {week.state === "draft"
-              ? t("actions.publish")
-              : t("actions.unpublish")}
+            {needsReview
+              ? t("recovery.review")
+              : publication
+                ? t("recovery.publishOnly")
+                : week.state === "draft"
+                  ? t("actions.publish")
+                  : t("actions.unpublish")}
           </Button>
         </div>
       </div>
 
+      {(needsReview || reviewedVersion !== null) && (
+        <p
+          ref={reviewInstructions}
+          role="status"
+          tabIndex={-1}
+          className="focus-brutal"
+        >
+          {t("recovery.changed")}
+        </p>
+      )}
       {reportOpen && (
         <ReportProblem
           page={`${pathname}?bar=${week.group_id}&uke=${week.week_start}`}

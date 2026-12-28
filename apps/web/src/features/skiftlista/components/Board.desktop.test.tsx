@@ -1296,3 +1296,374 @@ it("keeps Pool controls through hiding and planning while ranking independently 
   expect(button("Tue 15").getAttribute("aria-pressed")).toBe("true")
   expect(placeVolunteer).not.toHaveBeenCalled()
 })
+
+const five = Array.from({ length: 5 }, (_, i) => ({
+  ...proposal[0],
+  place_id: 12 + i,
+  volunteer_id: 9 + i,
+}))
+
+async function acceptFive() {
+  const draft = structuredClone(week)
+  const shift = draft.shifts[0]
+  const volunteers = five.map(({ volunteer_id, place_id }, i) => {
+    if (i) shift.places.push({ ...shift.places[1], place_id, position: i + 2 })
+    return { ...pool[0], volunteer_id, name: `Robin ${i}` }
+  })
+  const board = await show(Promise.resolve(five), volunteers, draft)
+  await click("Suggest staffing")
+  await click("Publish week")
+  await click("Accept the suggestions and publish")
+  return board
+}
+
+it("reports partial acceptance and waits for review of the remainder", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: false,
+    placed: 3,
+    lastVersion: 6,
+    code: "week_changed",
+    data: {},
+  })
+  const { refresh } = await acceptFive()
+  expect(document.body.textContent).toContain("Confirmed saves: 3 of 5")
+  await refresh(Promise.resolve(five.slice(3)), { ...week, version: 5 })
+  expect(button("Publish week").disabled).toBe(true)
+  await refresh(Promise.resolve(five.slice(3)), { ...week, version: 6 })
+  expect(document.body.textContent).not.toContain("Accept 2 suggestions")
+  await click("Suggest staffing")
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: true,
+    placed: 2,
+    version: 8,
+  })
+  await click("Accept 2 suggestions")
+  expect(acceptSuggestions).toHaveBeenCalledTimes(2)
+  expect(acceptSuggestions).toHaveBeenLastCalledWith({
+    pairs: [
+      { placeId: 15, volunteerId: 12 },
+      { placeId: 16, volunteerId: 13 },
+    ],
+    version: 6,
+  })
+  expect(setWeekState).not.toHaveBeenCalled()
+})
+
+it("counts a final save without a version and never publishes with the starting version", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: true,
+    placed: 5,
+    version: null,
+  })
+  vi.mocked(checkWeek).mockResolvedValueOnce(3).mockResolvedValueOnce(8)
+  const { refresh } = await acceptFive()
+  await refresh(Promise.resolve([]), { ...week })
+  expect(button("Publish week").disabled).toBe(true)
+  await click("Check again")
+  expect(setWeekState).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain("Confirmed saves: 5 of 5")
+  await refresh(Promise.resolve([]), { ...week, version: 8 })
+  expect(setWeekState).not.toHaveBeenCalled()
+  expect(button("Review changed week").disabled).toBe(false)
+})
+
+const refused = { ok: false as const, code: "week_changed", data: {} }
+it("retries publication alone after refusal, then checks a lost reply before ending recovery", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: true,
+    placed: 5,
+    version: 8,
+  })
+  vi.mocked(setWeekState)
+    .mockResolvedValueOnce(refused)
+    .mockRejectedValueOnce(Error("offline"))
+  vi.mocked(checkWeek).mockResolvedValueOnce(9)
+  const { refresh } = await acceptFive()
+  expect(document.body.textContent).toContain("Confirmed saves: 5 of 5")
+  await refresh(Promise.resolve([]), { ...week, version: 7 })
+  expect(button("Publish week").disabled).toBe(true)
+  await refresh(Promise.resolve(proposal), { ...week, version: 8 })
+  expect(document.body.textContent).toContain("The week is a draft.")
+  expect(setWeekState).toHaveBeenCalledOnce()
+  await click("Publish week only")
+  expect(checkWeek).toHaveBeenCalledOnce()
+  expect(setWeekState).toHaveBeenLastCalledWith({
+    groupId: 7,
+    week: monday,
+    version: 8,
+    publish: true,
+  })
+  await refresh(Promise.resolve([]), { ...week, version: 8 })
+  expect(button("Publish week").disabled).toBe(true)
+  await refresh(Promise.resolve([]), {
+    ...week,
+    state: "published",
+    version: 9,
+  })
+  expect(document.body.textContent).toContain("The week is published.")
+  expect(document.body.textContent).not.toContain("Publish week only")
+  await refresh(Promise.resolve([]), { ...week, version: 10 })
+  expect(document.body.textContent).not.toContain("Review changed week")
+  expect(setWeekState).toHaveBeenCalledTimes(2)
+  expect(acceptSuggestions).toHaveBeenCalledOnce()
+})
+
+it("invalidates review again on another edit and sends only the reviewed version", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: true,
+    placed: 5,
+    version: 8,
+  })
+  vi.mocked(setWeekState)
+    .mockResolvedValueOnce(refused)
+    .mockResolvedValueOnce(refused)
+  const { refresh } = await acceptFive()
+  await refresh(Promise.resolve([]), { ...week, version: 9 })
+  await click("Review changed week")
+  button("Publish week only")
+  await refresh(Promise.resolve([]), { ...week, version: 10 })
+  expect(document.body.textContent).not.toContain("Publish week only")
+  await click("Review changed week")
+  expect(setWeekState).toHaveBeenCalledOnce()
+  await click("Publish week only")
+  expect(setWeekState).toHaveBeenLastCalledWith({
+    groupId: 7,
+    week: monday,
+    version: 10,
+    publish: true,
+  })
+  await refresh(Promise.resolve([]), { ...week, version: 11 })
+  button("Review changed week")
+  expect(acceptSuggestions).toHaveBeenCalledOnce()
+})
+
+it.each(["week_version_missing", "unavailable"])(
+  "checks partial %s against Personal before continuing",
+  async code => {
+    vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+      ok: false,
+      code,
+      data: {},
+      placed: 3,
+      lastVersion: 5,
+    })
+    vi.mocked(checkWeek).mockResolvedValueOnce(null).mockResolvedValueOnce(7)
+    const { refresh } = await acceptFive()
+    expect(document.body.textContent).toContain("Confirmed saves: 3 of 5")
+    await click("Check again")
+    await refresh(Promise.resolve([]), { ...week, version: 6 })
+    expect(button("Publish week").disabled).toBe(true)
+    await refresh(Promise.resolve([]), { ...week, version: 7 })
+    expect(button("Publish week").disabled).toBe(false)
+    expect(setWeekState).not.toHaveBeenCalled()
+    expect(acceptSuggestions).toHaveBeenCalledOnce()
+  },
+)
+
+it("stops after all saves when Personal already shows publication", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: false,
+    code: "week_version_missing",
+    data: {},
+    placed: 5,
+    lastVersion: 7,
+  })
+  vi.mocked(checkWeek).mockResolvedValueOnce(9)
+  const { refresh } = await acceptFive()
+  expect(document.body.textContent).toContain("Confirmed saves: 5 of 5")
+  await refresh(Promise.resolve([]), {
+    ...week,
+    state: "published",
+    version: 9,
+  })
+  expect(document.body.textContent).toContain("The week is published.")
+  expect(document.body.textContent).not.toContain("without a new week version")
+  expect(setWeekState).not.toHaveBeenCalled()
+})
+
+async function conflictAfterReview() {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: true,
+    placed: 5,
+    version: 8,
+  })
+  vi.mocked(setWeekState)
+    .mockResolvedValue(refused)
+    .mockResolvedValueOnce({ ...refused, data: { version: 9 } })
+    .mockResolvedValueOnce({ ...refused, data: { version: 10 } })
+  const { refresh } = await acceptFive()
+  const read = (version: number, state: "draft" | "published" = "draft") =>
+    refresh(Promise.resolve([]), { ...week, version, state })
+  await read(9)
+  await click("Review changed week")
+  await click("Publish week only")
+  await read(9)
+  await click("Publish week")
+  expect(
+    vi.mocked(setWeekState).mock.calls.map(([input]) => input.version),
+  ).toEqual([8, 9])
+  expect(button("Publish week").disabled).toBe(true)
+  expect(acceptSuggestions).toHaveBeenCalledOnce()
+  return read
+}
+
+it.each([10, 11])(
+  "blocks the stale read after a second conflict until draft v%i is reviewed",
+  async version => {
+    const read = await conflictAfterReview()
+    await read(version)
+    await click("Review changed week")
+    expect(setWeekState).toHaveBeenCalledTimes(2)
+    vi.mocked(setWeekState).mockResolvedValueOnce({
+      ok: true,
+      version: version + 1,
+    })
+    await click("Publish week only")
+    expect(setWeekState).toHaveBeenLastCalledWith({
+      groupId: 7,
+      week: monday,
+      version,
+      publish: true,
+    })
+    expect(acceptSuggestions).toHaveBeenCalledOnce()
+  },
+)
+
+it("ends recovery when the first sufficiently fresh Week is published", async () => {
+  const read = await conflictAfterReview()
+  await read(10, "published")
+  expect(document.body.textContent).toContain("The week is published.")
+  expect(document.body.textContent).not.toContain("Confirmed saves:")
+  await read(11)
+  expect(button("Publish week").textContent).toBe("Publish week")
+  expect(setWeekState).toHaveBeenCalledTimes(2)
+})
+
+it("keeps keyboard focus on the Week review instructions before deliberate publication", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: true,
+    placed: 5,
+    version: 8,
+  })
+  vi.mocked(setWeekState).mockResolvedValueOnce({
+    ...refused,
+    data: { version: 9 },
+  })
+  const { refresh } = await acceptFive()
+  await refresh(Promise.resolve([]), { ...week, version: 9 })
+  button("Review changed week").focus()
+  await click("Review changed week")
+  expect(document.activeElement).not.toBe(document.body)
+  expect(document.activeElement?.textContent).toContain(
+    "Review the updated staffing",
+  )
+  expect(button("Publish week only").disabled).toBe(false)
+  expect(setWeekState).toHaveBeenCalledOnce()
+})
+
+it("requires fresh review after a later draft supersedes the first confirmed Week", async () => {
+  const read = await conflictAfterReview()
+  await read(10)
+  await read(11)
+  await click("Review changed week")
+  button("Publish week only")
+  await read(10)
+  expect(button("Publish week").disabled).toBe(true)
+  await click("Publish week")
+  expect(setWeekState).toHaveBeenCalledTimes(2)
+  await read(11)
+  await click("Review changed week")
+  expect(setWeekState).toHaveBeenCalledTimes(2)
+  await click("Publish week only")
+  expect(
+    vi.mocked(setWeekState).mock.calls.map(([input]) => input.version),
+  ).toEqual([8, 9, 11])
+  expect(acceptSuggestions).toHaveBeenCalledOnce()
+})
+
+it("keeps the latest draft across Bar navigation until publication is confirmed", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: true,
+    placed: 5,
+    version: 8,
+  })
+  vi.mocked(setWeekState).mockResolvedValue(refused)
+  const { visit } = await acceptFive()
+  await visit({ ...week, version: 8 })
+  button("Publish week only")
+  await visit({ ...week, version: 9 })
+  await click("Review changed week")
+  await visit({ ...week, group_id: 8 })
+  expect(button("Publish week").disabled).toBe(false)
+  await visit({ ...week, version: 8 })
+  expect(button("Publish week").disabled).toBe(true)
+  await click("Publish week")
+  await visit({ ...week, version: 8, state: "published" })
+  expect(button("Back to draft").disabled).toBe(true)
+  await visit({ ...week, version: 9 })
+  button("Review changed week")
+  await visit({ ...week, version: 10, state: "published" })
+  expect(document.body.textContent).toContain("The week is published.")
+  expect(document.body.textContent).not.toContain("Confirmed saves:")
+  await visit({ ...week, version: 11 })
+  expect(button("Publish week").textContent).toBe("Publish week")
+  expect(setWeekState).toHaveBeenCalledOnce()
+  expect(acceptSuggestions).toHaveBeenCalledOnce()
+})
+
+it.each(["saving", "checking", "paused"])(
+  "remembers a newer Week displayed while %s without confirming the pending publication",
+  async phase => {
+    vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+      ok: true,
+      placed: 5,
+      version: 8,
+    })
+    const reply =
+      Promise.withResolvers<Awaited<ReturnType<typeof setWeekState>>>()
+    const check = Promise.withResolvers<number | null>()
+    vi.mocked(setWeekState)
+      .mockResolvedValueOnce({ ...refused, data: { version: 9 } })
+      .mockReturnValueOnce(reply.promise)
+      .mockResolvedValueOnce({ ok: true, version: 13 })
+    vi.mocked(checkWeek)
+      .mockReturnValueOnce(check.promise)
+      .mockResolvedValueOnce(10)
+    const { visit } = await acceptFive()
+    await visit({ ...week, version: 9 })
+    await click("Review changed week")
+    await click("Publish week only")
+    if (phase !== "saving")
+      await act(async () => reply.reject(Error("offline")))
+    if (phase === "paused") await act(async () => check.resolve(null))
+
+    const earlierPage = { ...week, version: 12 }
+    await visit(earlierPage)
+    expect(button("Publish week").disabled).toBe(true)
+    await visit({ ...week, group_id: 8 })
+    expect(button("Publish week").disabled).toBe(false)
+    await visit({ ...week, version: 9 })
+    if (phase === "saving")
+      await act(async () =>
+        reply.resolve({ ...refused, data: { version: 10 } }),
+      )
+    else if (phase === "checking") await act(async () => check.resolve(10))
+    else await click("Check again")
+
+    await visit({ ...week, version: 10 })
+    expect(button("Publish week").disabled).toBe(true)
+    await visit({ ...week, version: 11, state: "published" })
+    expect(button("Back to draft").disabled).toBe(true)
+    await visit(earlierPage)
+    expect(button("Publish week").disabled).toBe(true)
+    expect(setWeekState).toHaveBeenCalledTimes(2)
+    await visit({ ...week, version: 12 })
+    await click("Review changed week")
+    expect(setWeekState).toHaveBeenCalledTimes(2)
+    await click("Publish week only")
+    expect(
+      vi.mocked(setWeekState).mock.calls.map(([input]) => input.version),
+    ).toEqual([8, 9, 12])
+    expect(acceptSuggestions).toHaveBeenCalledOnce()
+  },
+)

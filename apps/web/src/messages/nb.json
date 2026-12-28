@@ -861,6 +861,11 @@
   },
   "Skiftlista": {
     "recovery": {
+      "changed": "Se over den oppdaterte bemanningen for hele uka før du publiserer. Lagrede forslag blir ikke lagt inn på nytt.",
+      "saved": "Bekreftet lagret: {count} av {total}.",
+      "remainder": "Se over de oppdaterte forslagene før du lagrer resten.",
+      "review": "Se over endret uke",
+      "publishOnly": "Publiser kun uka",
       "placementSkipped": "Godkjenningen er lagret. Plasseringen ble ikke lagret.",
       "publicationSkipped": "Forslagene er lagret. Forespørselen om publisering ble ikke sendt.",
       "confirmation": "En endring må bekreftes.",

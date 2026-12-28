@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react"
@@ -20,11 +21,21 @@ export type ExpectedChange =
 
 type SkippedStep = "publicationSkipped" | "placementSkipped"
 
-export type SaveResult =
+export type SaveProgress = {
+  placed: number
+  total: number
+  lastVersion: number
+  // Only a completed acceptance with publication intent can be retried.
+  publication: boolean
+}
+
+export type SaveResult = (
   | ActionResult
   | { skipped: SkippedStep; version: number | null }
+) & { progress?: SaveProgress }
 
 type Attempt = {
+  progress?: SaveProgress
   expected?: ExpectedChange
   group: number
   bar: string
@@ -38,10 +49,12 @@ type Attempt = {
     | "refresh"
     | "waiting"
     | "done"
-  outcome?: "uncertain" | "failed" | SkippedStep | "confirmation"
+  outcome?: "published" | "uncertain" | "failed" | SkippedStep | "confirmation"
 }
 
 type Operations = {
+  published?: boolean
+  publication?: SaveProgress
   blocked: boolean
   saving: boolean
   begin: (
@@ -51,6 +64,10 @@ type Operations = {
 }
 
 export const OperationsContext = createContext<Operations | null>(null)
+
+function blocksWrite(attempt: Attempt | undefined, version: number) {
+  return !!attempt && (attempt.phase !== "done" || attempt.version > version)
+}
 
 function key(group: number, start: string) {
   return `${group}-${start}`
@@ -90,12 +107,7 @@ export function WeekOperations({
 
   function begin(bar: string, expected?: ExpectedChange) {
     if (!week) return null
-    const previous = live.current.get(origin)
-    if (
-      previous &&
-      (previous.phase !== "done" || previous.version > week.version)
-    )
-      return null
+    if (blocksWrite(live.current.get(origin), week.version)) return null
     const attempt: Attempt = {
       bar,
       expected,
@@ -107,21 +119,41 @@ export function WeekOperations({
     live.current = new Map(live.current).set(origin, attempt)
     setAttempts(live.current)
     return (answer: SaveResult, canConfirm: boolean) => {
+      const settled = {
+        ...attempt,
+        progress: answer.progress,
+        version: Math.max(attempt.version, answer.progress?.lastVersion ?? 0),
+      }
+      // A successful Placement without an ETag must have advanced the Week.
+      // An unchanged read cannot confirm that save.
+      if (
+        answer.progress &&
+        "code" in answer &&
+        answer.code === "week_version_missing"
+      )
+        settled.version += 1
       if ("skipped" in answer) {
         replace(attempt, {
-          ...attempt,
+          ...settled,
           phase: "unknown",
           outcome: answer.skipped,
-          version: Math.max(attempt.version, answer.version ?? attempt.version),
+          version: Math.max(settled.version, answer.version ?? settled.version),
         })
         return
+      }
+      // A conflict can rule out older reads. Only a refreshed Week supplies
+      // the version for the next write.
+      if (!answer.ok && answer.code === "week_changed") {
+        const version = answer.data.version
+        if (typeof version === "number" && Number.isSafeInteger(version))
+          settled.version = Math.max(settled.version, version)
       }
       if (!answer.ok && answer.code === "confirmation_required") {
         replace(
           attempt,
           canConfirm
             ? null
-            : { ...attempt, phase: "unknown", outcome: "confirmation" },
+            : { ...settled, phase: "unknown", outcome: "confirmation" },
         )
         return
       }
@@ -130,23 +162,44 @@ export function WeekOperations({
         (answer.code === "unavailable" ||
           answer.code === "week_version_missing")
       replace(attempt, {
-        ...attempt,
+        ...settled,
         phase: unknown ? "unknown" : "refresh",
         outcome: answer.ok ? undefined : unknown ? "uncertain" : "failed",
         version:
           answer.ok && answer.version !== null
-            ? Math.max(answer.version, attempt.version)
-            : attempt.version,
+            ? Math.max(answer.version, settled.version)
+            : settled.version,
       })
     }
   }
 
-  // A page already loading during a save cannot establish its outcome. First
-  // read the exact origin after settlement, then wait for a refreshed Board.
-  const refreshing = useRef(new WeakSet<BoardWeek>())
+  // An intermediate page rules out older versions but cannot confirm a write.
+  // Keep this evidence outside the attempt so pending replies retain their identity.
+  const displayed = useRef(new Map<string, number>())
+  const beforeRefresh = useRef(new WeakSet<BoardWeek>())
+  useLayoutEffect(() => {
+    if (!week || !active) return
+    if (week.version > (displayed.current.get(origin) ?? -1))
+      displayed.current.set(origin, week.version)
+    if (active.phase !== "waiting" && active.phase !== "done")
+      beforeRefresh.current.add(week)
+  }, [active, origin, week])
+
   useEffect(() => {
     if (!active || !week) return
-    if (active.phase === "unknown") {
+    if (active.phase === "done" && week.version >= active.version) {
+      if (active.progress?.publication && week.state === "published") {
+        replace(active, {
+          ...active,
+          progress: undefined,
+          version: week.version,
+          outcome: "published",
+        })
+      } else if (week.version > active.version) {
+        // Remember newer drafts across navigation without treating them as reviewed.
+        replace(active, { ...active, version: week.version })
+      }
+    } else if (active.phase === "unknown") {
       const checking: Attempt = { ...active, phase: "checking" }
       if (!replace(active, checking)) return
       void checkWeek(session, active.group, active.start)
@@ -161,18 +214,21 @@ export function WeekOperations({
         })
     } else if (active.phase === "refresh") {
       if (!replace(active, { ...active, phase: "waiting" })) return
-      refreshing.current.add(week)
       router.refresh()
     } else if (
       active.phase === "waiting" &&
-      !refreshing.current.has(week) &&
-      week.version >= active.version
+      !beforeRefresh.current.has(week) &&
+      week.version >=
+        Math.max(active.version, displayed.current.get(origin) ?? 0)
     ) {
       replace(active, { ...active, phase: "done", version: week.version })
     }
-  }, [active, week, router, session, replace])
+  }, [active, origin, week, router, session, replace])
 
   function resultText(snapshot: BoardWeek, attempt: Attempt) {
+    if (attempt.progress?.publication || attempt.outcome === "published")
+      return snapshot.state === "published" ? t("published") : t("draft")
+    if (attempt.progress) return t("remainder")
     if (attempt.outcome === "failed") return t("failed")
     const expected = attempt.expected
     if (!expected) return t("checked")
@@ -193,21 +249,36 @@ export function WeekOperations({
     return current ? t("placed", { name: current.name }) : t("different")
   }
 
-  const blocked =
-    !!active &&
-    (active.phase !== "done" || active.version > (week?.version ?? 0))
+  const blocked = blocksWrite(active, week?.version ?? 0)
   return (
     <OperationsContext.Provider
-      value={{ blocked, begin, saving: active?.phase === "saving" }}
+      value={{
+        blocked,
+        begin,
+        publication:
+          !blocked && active?.progress?.publication && week?.state === "draft"
+            ? active.progress
+            : undefined,
+        published:
+          active?.outcome === "published" && week?.state === "published",
+        saving: active?.phase === "saving",
+      }}
     >
       <div className="flex w-full flex-col gap-10 pb-12">
         {week &&
           Array.from(attempts, ([id, attempt]) => {
             if (!groups.includes(attempt.group)) return null
+            const count =
+              attempt.progress &&
+              t("saved", {
+                count: attempt.progress.placed,
+                total: attempt.progress.total,
+              })
             if (id !== origin) {
               if (!attempt.outcome || attempt.phase === "done") return null
               return (
                 <p key={id} role="status">
+                  {count}{" "}
                   {t(
                     attempt.outcome === "failed" ||
                       attempt.outcome === "uncertain"
@@ -230,7 +301,7 @@ export function WeekOperations({
               <p key={id} role="status">
                 {attempt.outcome === "placementSkipped" &&
                   `${t("placementSkipped")} `}
-                {blocked ? t("checking") : resultText(week, attempt)}{" "}
+                {count} {blocked ? t("checking") : resultText(week, attempt)}{" "}
                 {retry && (
                   <button
                     type="button"

@@ -864,6 +864,11 @@
   },
   "Skiftlista": {
     "recovery": {
+      "changed": "Review the updated staffing for the whole week before publishing. Saved suggestions will not be applied again.",
+      "saved": "Confirmed saves: {count} of {total}.",
+      "remainder": "Review the refreshed suggestions before saving any remaining placements.",
+      "review": "Review changed week",
+      "publishOnly": "Publish week only",
       "placementSkipped": "Approval saved. The requested placement was not saved.",
       "publicationSkipped": "Suggestions saved. Publication was not sent.",
       "confirmation": "A change needs confirmation.",

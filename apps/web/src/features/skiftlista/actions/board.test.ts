@@ -91,3 +91,31 @@ it("passes the observed Ask to Personal on overrides and suggestions", async () 
     },
   ])
 })
+
+it.each(["refusal", "disconnect"])(
+  "keeps three confirmed saves after fourth %s",
+  async failure => {
+    const call = vi.mocked(callShifts).mockReset()
+    for (const version of [5, 6, 7])
+      call.mockResolvedValueOnce({ ok: true, data: undefined, version })
+    if (failure === "disconnect") call.mockRejectedValueOnce(Error("offline"))
+    else
+      call.mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        code: "week_changed",
+        data: {},
+      })
+    const five = Array.from({ length: 5 }, (_, i) => ({
+      placeId: i + 1,
+      volunteerId: i + 10,
+    }))
+    expect(await acceptSuggestions({ pairs: five, version: 4 })).toMatchObject({
+      ok: false,
+      placed: 3,
+      lastVersion: 7,
+      code: failure === "disconnect" ? "unavailable" : "week_changed",
+    })
+    expect(call.mock.calls.map(args => args[2]?.version)).toEqual([4, 5, 6, 7])
+  },
+)
