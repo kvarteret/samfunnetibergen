@@ -1,8 +1,8 @@
 "use server"
 
 import { getOsloDateString } from "@/lib/sanity/fetch/shared"
-import { addDays, weekStart } from "../domain/board"
-import { nextScheduledDay } from "../domain/phone"
+import { weekStart } from "../domain/board"
+import { nextScheduledDay, searchWindow } from "../domain/phone"
 import { weekSchema } from "../domain/types"
 import { callShifts } from "../server/personal"
 
@@ -18,8 +18,7 @@ export async function findNextDay(groupId: number, batch = 0) {
   )
     return { status: "unavailable" } as const
   const current = weekStart(getOsloDateString())
-  for (let offset = 7; offset <= 28; offset += 7) {
-    const week = addDays(current, 28 * batch + offset)
+  for (const week of searchWindow(current, batch).weeks) {
     const result = await callShifts(
       `/groups/${groupId}/weeks/${week}`,
       weekSchema,

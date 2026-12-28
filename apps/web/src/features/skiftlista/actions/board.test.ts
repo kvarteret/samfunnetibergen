@@ -73,7 +73,7 @@ it("passes the observed Ask to Personal on overrides and suggestions", async () 
     .mocked(callShifts)
     .mockReset()
     .mockResolvedValue({ ok: true, data: undefined, version: 5 })
-  const pair = { placeId: 1, volunteerId: 9, askRevision: "original" }
+  const pair = { placeId: 1, volunteerId: 9, askRevision: "a".repeat(64) }
   await placeVolunteer({ ...pair, fromAsk: true, version: 4, override: true })
   await acceptSuggestions({ pairs: [pair], version: 4 })
   expect(call.mock.calls.map(args => args[2]?.body)).toEqual([
@@ -81,13 +81,13 @@ it("passes the observed Ask to Personal on overrides and suggestions", async () 
       volunteer_id: 9,
       override: true,
       from_ask: true,
-      ask_revision: "original",
+      ask_revision: "a".repeat(64),
     },
     {
       volunteer_id: 9,
       override: false,
       from_suggestion: true,
-      ask_revision: "original",
+      ask_revision: "a".repeat(64),
     },
   ])
 })
