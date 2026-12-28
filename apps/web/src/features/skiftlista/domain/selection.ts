@@ -1,4 +1,9 @@
-import { isFree, refreshSelection, type SelectedPlace } from "./board"
+import {
+  findPlace,
+  isFree,
+  refreshSelection,
+  type SelectedPlace,
+} from "./board"
 import type { BoardPlacement, BoardShift, BoardWeek, PoolMember } from "./types"
 
 // Presence with an undefined revision is still an Ask. Never treat it as manual.
@@ -122,11 +127,9 @@ export function confirmationTarget(
   placeId: number,
   volunteerId?: number,
 ) {
-  const shift = week.shifts.find(s =>
-    s.places.some(p => p.place_id === placeId),
-  )
-  const place = shift?.places.find(p => p.place_id === placeId)
-  if (!shift || shift.cancelled || !place) return null
+  const found = findPlace(week, placeId)
+  if (!found || found.shift.cancelled) return null
+  const { shift, place } = found
   return JSON.stringify([
     week.version,
     week.state,
@@ -154,9 +157,7 @@ export function approvalEvidence(
   volunteerId: number,
 ) {
   const target = confirmationTarget(week, members, placeId, volunteerId)
-  const shift = week.shifts.find(s =>
-    s.places.some(p => p.place_id === placeId),
-  )
+  const shift = findPlace(week, placeId)?.shift
   if (!target || !shift) return null
   const requested = shift.requested_by.includes(volunteerId)
   return JSON.stringify([

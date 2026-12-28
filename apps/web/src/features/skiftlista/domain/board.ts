@@ -202,6 +202,17 @@ export function isFree(place: BoardPlace): boolean {
 
 export type SelectedPlace = { place: BoardPlace; shift: BoardShift }
 
+export function findPlace(
+  week: BoardWeek,
+  placeId: number,
+): SelectedPlace | null {
+  for (const shift of week.shifts) {
+    const place = shift.places.find(p => p.place_id === placeId)
+    if (place) return { shift, place }
+  }
+  return null
+}
+
 export function refreshSelection(
   shifts: BoardShift[],
   selected: { shiftId: number; placeId: number; free: boolean },
