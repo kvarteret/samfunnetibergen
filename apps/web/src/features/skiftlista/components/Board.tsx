@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils"
 import {
   acceptSuggestions,
   addSkjenkerPlace,
+  approveSimultaneousWork,
   copyPreviousWeek,
   movePlacement,
   placeVolunteer,
@@ -45,6 +46,7 @@ import {
   dayAnswer,
   daysElsewhere,
   filterPool,
+  findPlace,
   hasEnded,
   isFree,
   isoWeekNumber,
@@ -74,6 +76,8 @@ import {
 import { dayGrid, nextScheduledDay } from "../domain/phone"
 import {
   type ActionResult,
+  type ApprovalTarget,
+  approvalTargetSchema,
   type BoardPlace,
   type BoardShift,
   type BoardWeek,
@@ -124,6 +128,7 @@ function daysUntil(day: string, today: string): number {
 }
 
 export function Board({
+  groupName,
   week,
   pool,
   suggestionRequest,
@@ -134,6 +139,7 @@ export function Board({
   requestedDay,
   explicitWeek,
 }: {
+  groupName: string
   requestedDay?: string
   explicitWeek: boolean
   week: BoardWeek
@@ -186,7 +192,12 @@ export function Board({
   const selected = selection && refreshSelection(week.shifts, selection)
   if (selected !== selection) setSelected(selected)
   // The person chosen first, when a leader starts from the pool.
-  const [chosen, setChosen] = useState<number | null>(null)
+  // Remember which Asks were visible if a refresh lands between the two clicks.
+  const [choice, setChosen] = useState<{
+    volunteerId: number
+    askedShifts: number[]
+  } | null>(null)
+  const chosen = choice?.volunteerId ?? null
   const [failure, setFailure] = useState<Failure | null>(null)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   // The person whose qualifications are being changed.
@@ -434,6 +445,7 @@ export function Board({
         })
         return
       } else {
+        if (answer.code === "wish_changed") setChosen(null)
         setFailure({ code: answer.code, data: answer.data })
       }
       router.refresh()
@@ -456,22 +468,107 @@ export function Board({
     return `${dayLabel.format(new Date(`${osloDay(shift.starts_at)}T12:00:00Z`))} ${shift.title} ${osloTime(shift.starts_at)}`
   }
 
+  function approvalTarget(
+    shift: BoardShift,
+    place: BoardPlace,
+  ): ApprovalTarget {
+    return {
+      group_id: week.group_id,
+      group_name: groupName,
+      version: week.version,
+      shift_id: shift.shift_id,
+      starts_at: shift.starts_at,
+      ends_at: shift.ends_at,
+      place_id: place.place_id,
+      position: place.position,
+      place_kind: place.place_kind,
+    }
+  }
+
+  function confirmTarget(name: string, target: ApprovalTarget) {
+    const time = (instant: string) => `${osloDay(instant)} ${osloTime(instant)}`
+    return window.confirm(
+      t("pool.approveAbsence", {
+        name,
+        bar: target.group_name,
+        start: time(target.starts_at),
+        end: time(target.ends_at),
+        kind: t(`kinds.${target.place_kind}`),
+        position: target.position,
+        place: target.place_id,
+      }),
+    )
+  }
+
+  function approveElsewhere(member: PoolMember) {
+    const input = window.prompt(t("pool.target", { name: member.name }))
+    if (input === null) return
+    let value: unknown
+    try {
+      value = JSON.parse(input)
+    } catch {
+      value = null
+    }
+    const parsed = approvalTargetSchema.safeParse(value)
+    if (!parsed.success || parsed.data.group_id === week.group_id) {
+      setFailure({ code: "invalid_input", data: {} })
+      return
+    }
+    const target = parsed.data
+    if (confirmTarget(member.name, target)) {
+      run(() =>
+        approveSimultaneousWork(week.group_id, target, member.volunteer_id),
+      )
+    }
+  }
+
   function placeOn(
     placeId: number,
     volunteerId: number,
     override = false,
     helperName = "",
   ) {
+    const member = members.get(volunteerId)
+    const name = member?.name ?? helperName
+    const found = findPlace(week, placeId)
+    if (!found) return
+    const { shift, place } = found
+    const fromAsk =
+      shift.requested_by.includes(volunteerId) ||
+      (choice?.volunteerId === volunteerId &&
+        choice.askedShifts.includes(shift.shift_id))
+    if (
+      member &&
+      week.state === "published" &&
+      shift.previous_wishes?.includes(volunteerId) &&
+      !override &&
+      !window.confirm(t("pool.confirmHistory", { name }))
+    )
+      return
+    const save = () =>
+      placeVolunteer({
+        placeId,
+        volunteerId,
+        override,
+        ...(fromAsk && { fromAsk: true }),
+        version: week.version,
+      })
     run(
-      () =>
-        placeVolunteer({
-          placeId,
+      async () => {
+        const answer = await save()
+        if (answer.ok || answer.code !== "absence_approval_required")
+          return answer
+        const target = approvalTarget(shift, place)
+        if (!confirmTarget(name, target)) return answer
+        const approved = await approveSimultaneousWork(
+          week.group_id,
+          target,
           volunteerId,
-          override,
-          version: week.version,
-        }),
+        )
+        return approved.ok ? save() : approved
+      },
       {
-        name: members.get(volunteerId)?.name ?? helperName,
+        name,
         confirm: () => placeOn(placeId, volunteerId, true),
       },
     )
@@ -480,15 +577,13 @@ export function Board({
   function moveTo(placeId: number, swapWith?: string, override = false) {
     if (!moving) return
     if (phone && !override) {
-      const target = week.shifts.find(s =>
-        s.places.some(p => p.place_id === placeId),
-      )
-      const place = target?.places.find(p => p.place_id === placeId)
+      const found = findPlace(week, placeId)
       if (
-        !target ||
-        !place ||
+        !found ||
         !window.confirm(
-          [placeLabel(target, place), swapWith].filter(Boolean).join(" · "),
+          [placeLabel(found.shift, found.place), swapWith]
+            .filter(Boolean)
+            .join(" · "),
         )
       )
         return
@@ -620,13 +715,30 @@ export function Board({
     selected !== null &&
     asking.has(m.volunteer_id) &&
     !onSelectedIds.includes(m.volunteer_id)
+  function historical(m: PoolMember) {
+    if (
+      !selected ||
+      week.state !== "published" ||
+      asks(m) ||
+      m.week_off ||
+      onSelectedIds.includes(m.volunteer_id)
+    )
+      return false
+    return selected.shift.previous_wishes?.includes(m.volunteer_id) ?? false
+  }
   const needsHere = (m: PoolMember) =>
     !asks(m) &&
+    !historical(m) &&
     needsTrainingShift(m, week.group_id) &&
     !onSelectedIds.includes(m.volunteer_id)
   // In this order, whoever asked for the chosen shift first.
   const groupsOfPeople = [
     { id: "asks", title: t("pool.asks"), people: visiblePool.filter(asks) },
+    {
+      id: "history",
+      title: t("pool.history"),
+      people: visiblePool.filter(historical),
+    },
     {
       id: "needs-shift",
       title: t("pool.needsShift"),
@@ -635,7 +747,9 @@ export function Board({
     {
       id: "everyone-else",
       title: t("pool.others"),
-      people: visiblePool.filter(m => !asks(m) && !needsHere(m)),
+      people: visiblePool.filter(
+        m => !asks(m) && !historical(m) && !needsHere(m),
+      ),
     },
   ].filter(group => group.people.length > 0)
   const trainedOnSelected = selected
@@ -669,7 +783,14 @@ export function Board({
             if (selected) return chooseVolunteer(member.volunteer_id)
             setMoving(null)
             setChosen(
-              chosen === member.volunteer_id ? null : member.volunteer_id,
+              chosen === member.volunteer_id
+                ? null
+                : {
+                    volunteerId: member.volunteer_id,
+                    askedShifts: week.shifts
+                      .filter(s => s.requested_by.includes(member.volunteer_id))
+                      .map(s => s.shift_id),
+                  },
             )
           }}
           className={cn(
@@ -804,6 +925,16 @@ export function Board({
             </Tag>
           )}
         </button>
+        {!selected && week.state === "published" && (
+          <button
+            type="button"
+            disabled={pending}
+            className="text-sm underline"
+            onClick={() => approveElsewhere(member)}
+          >
+            {t("pool.approveElsewhere")}
+          </button>
+        )}
         <button
           type="button"
           disabled={pending}
@@ -1810,6 +1941,24 @@ export function Board({
             </p>
           )}
           {selected && isFree(selected.place) && (
+            <button
+              type="button"
+              className="text-sm underline"
+              onClick={async () => {
+                const text = JSON.stringify(
+                  approvalTarget(selected.shift, selected.place),
+                )
+                try {
+                  await navigator.clipboard.writeText(text)
+                } catch {
+                  window.prompt(t("pool.copyTarget"), text)
+                }
+              }}
+            >
+              {t("pool.copyTarget")}
+            </button>
+          )}
+          {selected && isFree(selected.place) && (
             <HelperSearch
               key={`${selected.place.place_id}:${week.version}`}
               placeId={selected.place.place_id}
@@ -1851,6 +2000,7 @@ export function Board({
                 {groupsOfPeople[0].id !== "everyone-else" && (
                   <h3 className="font-heading">{group.title}</h3>
                 )}
+                {group.id === "history" && <p>{t("pool.reconfirm")}</p>}
                 <ul className="flex flex-col gap-2">
                   {group.people.map(renderMember)}
                 </ul>

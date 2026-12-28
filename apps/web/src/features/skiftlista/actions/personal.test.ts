@@ -215,3 +215,17 @@ it.each([
   expect(await write()).toMatchObject({ ok: false, code: "invalid_input" })
   expect(send).not.toHaveBeenCalled()
 })
+
+it("rejects a non-boolean Ask flag before placement", async () => {
+  const send = vi.fn().mockResolvedValue(saved('"5"'))
+  vi.stubGlobal("fetch", send)
+  expect(
+    await actions.placeVolunteer({
+      ...pairs[0],
+      version: 4,
+      override: true,
+      fromAsk: "false" as never,
+    }),
+  ).toMatchObject({ ok: false, code: "invalid_input" })
+  expect(send).not.toHaveBeenCalled()
+})
