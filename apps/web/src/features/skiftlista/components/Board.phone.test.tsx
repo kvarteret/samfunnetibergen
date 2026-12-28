@@ -11,6 +11,7 @@ import {
   movePlacement,
   placeVolunteer,
   removePlacement,
+  setPlacementTimes,
   setWeekState,
 } from "../actions/board"
 import { findNextDay } from "../actions/nextDay"
@@ -27,6 +28,7 @@ vi.mock("../actions/board", () => ({
   approveSimultaneousWork: vi.fn(),
   placeVolunteer: vi.fn(),
   removePlacement: vi.fn(),
+  setPlacementTimes: vi.fn(),
   setWeekState: vi.fn(),
   movePlacement: vi.fn(),
 }))
@@ -566,3 +568,84 @@ it("remembers the Ask when the board refreshes after choosing the person first",
     expect.objectContaining({ fromAsk: true }),
   )
 })
+
+function changeTime(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set
+  setter?.call(input, value)
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+}
+
+for (const layout of ["phone", "desktop"]) {
+  async function openTimes() {
+    if (layout === "desktop") {
+      vi.stubGlobal("matchMedia", () => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    }
+    const data = structuredClone(week)
+    const placement = data.shifts[0].places[1].placements[0]
+    placement.arrives_at = `${monday}T18:00:00Z`
+    placement.leaves_at = `${monday}T21:00:00Z`
+    await show(data)
+    await click("Times for Kim")
+    return host.querySelectorAll<HTMLInputElement>('input[type="time"]')
+  }
+
+  it(`edits only Kim's Placement once on ${layout}`, async () => {
+    const save =
+      Promise.withResolvers<Awaited<ReturnType<typeof setPlacementTimes>>>()
+    vi.mocked(setPlacementTimes).mockReturnValueOnce(save.promise)
+    const [from, to] = await openTimes()
+    expect(from.labels?.[0].textContent).toBe("From")
+    expect(to.labels?.[0].textContent).toBe("To")
+    await act(async () => {
+      changeTime(from, "19:15")
+      changeTime(to, "21:30")
+    })
+    await click("Save")
+    expect(button("Save").disabled).toBe(true)
+    expect(button("Whole shift").disabled).toBe(true)
+    expect(button("Cancel").disabled).toBe(false)
+    await click("Save")
+    await act(async () => save.resolve({ ok: true, version: 4 }))
+    expect(setPlacementTimes).toHaveBeenCalledExactlyOnceWith({
+      placementId: 21,
+      arrivesAt: `${monday}T18:15:00.000Z`,
+      leavesAt: `${monday}T20:30:00.000Z`,
+      version: 3,
+    })
+    expect(from.isConnected).toBe(false)
+  })
+
+  it(`resets Kim's Placement to the whole Shift on ${layout}`, async () => {
+    vi.mocked(setPlacementTimes).mockResolvedValueOnce({ ok: true, version: 4 })
+    const [from, to] = await openTimes()
+    expect([from.value, to.value]).toEqual(["19:00", "22:00"])
+    await click("Whole shift")
+    expect(setPlacementTimes).toHaveBeenCalledExactlyOnceWith({
+      placementId: 21,
+      arrivesAt: null,
+      leavesAt: null,
+      version: 3,
+    })
+    expect(from.isConnected).toBe(false)
+  })
+
+  it(`discards unsaved Placement times on ${layout}`, async () => {
+    const [from] = await openTimes()
+    await act(async () => changeTime(from, "20:00"))
+    expect(from.value).toBe("20:00")
+    await click("Cancel")
+    expect(from.isConnected).toBe(false)
+    await click("Times for Kim")
+    expect(
+      host.querySelector<HTMLInputElement>('input[type="time"]')?.value,
+    ).toBe("19:00")
+    expect(setPlacementTimes).not.toHaveBeenCalled()
+  })
+}
