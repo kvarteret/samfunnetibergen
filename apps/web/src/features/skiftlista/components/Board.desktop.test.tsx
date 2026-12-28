@@ -200,6 +200,30 @@ it("assigns a Volunteer chosen before the Place", async () => {
   })
 })
 
+it("keeps phone confirmation and focus when choosing a Volunteer first in the full Week", async () => {
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+  vi.stubGlobal("confirm", confirm)
+  vi.mocked(placeVolunteer).mockResolvedValue({ ok: true, version: 4 })
+  await show(undefined, pool, week, true)
+  await click("More options")
+  await click("Full planning")
+  await click("Robin")
+  const target = button("Place Robin as Bartender")
+  target.focus()
+  await click("Place Robin as Bartender")
+  expect(confirm).toHaveBeenCalledWith(target.getAttribute("aria-label"))
+  expect(placeVolunteer).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(target)
+  await click("Place Robin as Bartender")
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(placeVolunteer).toHaveBeenCalledExactlyOnceWith({
+    placeId: 12,
+    volunteerId: 9,
+    override: false,
+    version: 3,
+  })
+})
+
 it("places a Volunteer after choosing the Place while suggestions load", async () => {
   vi.mocked(placeVolunteer).mockResolvedValue({ ok: true, version: 4 })
   await show(new Promise(() => {}))
