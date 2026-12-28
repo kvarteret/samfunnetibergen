@@ -60,6 +60,7 @@ type Operations = {
   begin: (
     bar: string,
     expected?: ExpectedChange,
+    scope?: "person" | "week",
   ) => ((answer: SaveResult, canConfirm: boolean) => void) | null
 }
 
@@ -105,7 +106,11 @@ export function WeekOperations({
     return true
   }, [])
 
-  function begin(bar: string, expected?: ExpectedChange) {
+  function begin(
+    bar: string,
+    expected?: ExpectedChange,
+    scope: "person" | "week" = "week",
+  ) {
     if (!week) return null
     if (blocksWrite(live.current.get(origin), week.version)) return null
     const attempt: Attempt = {
@@ -124,14 +129,6 @@ export function WeekOperations({
         progress: answer.progress,
         version: Math.max(attempt.version, answer.progress?.lastVersion ?? 0),
       }
-      // A successful Placement without an ETag must have advanced the Week.
-      // An unchanged read cannot confirm that save.
-      if (
-        answer.progress &&
-        "code" in answer &&
-        answer.code === "week_version_missing"
-      )
-        settled.version += 1
       if ("skipped" in answer) {
         replace(attempt, {
           ...settled,
@@ -157,14 +154,18 @@ export function WeekOperations({
         )
         return
       }
+      // Per-person edits have no Week version. For staffing, a missing
+      // ETag requires a new read beyond the last confirmed write.
+      const missingVersion = answer.ok
+        ? scope === "week" && answer.version === null
+        : answer.code === "week_version_missing"
+      if (missingVersion) settled.version += 1
       const unknown =
-        !answer.ok &&
-        (answer.code === "unavailable" ||
-          answer.code === "week_version_missing")
+        missingVersion || (!answer.ok && answer.code === "unavailable")
       replace(attempt, {
         ...settled,
         phase: unknown ? "unknown" : "refresh",
-        outcome: answer.ok ? undefined : unknown ? "uncertain" : "failed",
+        outcome: unknown ? "uncertain" : answer.ok ? undefined : "failed",
         version:
           answer.ok && answer.version !== null
             ? Math.max(answer.version, settled.version)

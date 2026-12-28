@@ -5,7 +5,6 @@ import { useLocale, useTranslations } from "next-intl"
 import {
   Fragment,
   type ReactNode,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -22,12 +21,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { usePathname, useRouter } from "@/i18n/navigation"
 import { cn } from "@/lib/utils"
 import {
-  acceptSuggestions,
   addSkjenkerPlace,
-  approveSimultaneousWork,
   copyPreviousWeek,
-  movePlacement,
-  placeVolunteer,
   removePlace,
   removePlacement,
   removeQualification,
@@ -41,8 +36,6 @@ import {
   addDays,
   type BoardFocus,
   buildGrid,
-  findPlace,
-  hasEnded,
   isFree,
   isoWeekNumber,
   mergeCourseWarnings,
@@ -64,14 +57,6 @@ import {
 import { dayGrid, nextScheduledDay } from "../domain/phone"
 import { hoursOf, type QUALIFICATION_KINDS, trainerKinds } from "../domain/pool"
 import {
-  type Choice,
-  confirmationTarget,
-  placementAsk,
-} from "../domain/selection"
-import {
-  type ActionResult,
-  type ApprovalTarget,
-  approvalTargetSchema,
   type BoardPlace,
   type BoardShift,
   type BoardWeek,
@@ -87,34 +72,9 @@ import { PhoneDays, usePhone } from "./PhoneDays"
 import { PlacementTimes } from "./PlacementTimes"
 import { ReportProblem } from "./ReportProblem"
 import { SkjenkerCount } from "./SkjenkerCount"
+import { type Reason, useChanges } from "./useChanges"
 import { useSelection } from "./useSelection"
 import { usePool, VolunteerPool } from "./VolunteerPool"
-import {
-  type ExpectedChange,
-  OperationsContext,
-  type SaveProgress,
-  type SaveResult,
-} from "./WeekOperations"
-
-type Failure = {
-  code: string
-  data: Record<string, unknown>
-}
-
-// A refusal a leader may confirm, as Personal sends it in confirmation_required.
-type Reason = { code: string; data: Record<string, unknown> }
-
-type Confirm = {
-  choice: Choice | null
-  target: string | null
-  placeId: number
-  volunteerId?: number
-  name: string
-  // The other one in a swap: the reasons can be about either.
-  swapWith?: string
-  reasons: Reason[]
-  confirm: () => void
-}
 
 const card = "rounded-base border-2 border-border bg-card shadow-shadow"
 // The design system has no yellow tag; warnings use the orange secondary
@@ -189,8 +149,8 @@ export function Board({
     () => new Map(pool.map(m => [m.volunteer_id, m])),
     [pool],
   )
+  const selection = useSelection(week, members)
   const {
-    choice,
     selected,
     chosenMember,
     moving,
@@ -198,39 +158,34 @@ export function Board({
     choosePlace,
     chooseMember,
     toggleMove,
-    remember,
-    trackPlacement,
-    forget,
-  } = useSelection(week, members)
+  } = selection
   const chosen = chosenMember?.volunteer_id
-  const [failure, setFailure] = useState<Failure | null>(null)
-  const [confirm, setConfirm] = useState<Confirm | null>(null)
-  if (
-    confirm &&
-    (confirm.choice !== choice ||
-      !confirm.target ||
-      confirm.target !==
-        confirmationTarget(week, members, confirm.placeId, confirm.volunteerId))
-  )
-    setConfirm(null)
-  // The person whose qualifications are being changed.
-  const [qualifying, setQualifying] = useState<number | null>(null)
-  // The placement whose arrive and leave times are being set.
-  const [timing, setTiming] = useState<number | null>(null)
+  const phone = usePhone()
+  const {
+    failure,
+    setFailure,
+    confirm,
+    setConfirm,
+    qualifying,
+    setQualifying,
+    timing,
+    setTiming,
+    saving,
+    pending,
+    publication,
+    run,
+    runPerson,
+    changePlaces,
+    approvalTarget,
+    approveElsewhere,
+    placeOn,
+    moveTo,
+    saveSuggestions,
+    publishWeek,
+  } = useChanges(week, groupName, members, selection, phone, placeLabel)
   const controls = usePool(week, pool, members, selected, hints)
   const { day, setDay, trial, toggleTrial } = controls
   const [focus, setFocus] = useState<BoardFocus | null>(null)
-  const [saving, startTransition] = useTransition()
-  const operations = useContext(OperationsContext)
-  if (failure && operations?.published) setFailure(null)
-  const mounted = useRef(false)
-  useLayoutEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-  const pending = saving || !!operations?.blocked
   const [reportOpen, setReportOpen] = useState(false)
   // Publishing a draft week with free places asks about the suggestions first.
   const [publishAsk, setPublishAsk] = useState<string | null>(null)
@@ -273,7 +228,6 @@ export function Board({
     URL.revokeObjectURL(url)
   }
 
-  const phone = usePhone()
   const [planning, setPlanning] = useState(false)
   const [more, setMore] = useState(false)
   const compact = phone && !planning
@@ -385,237 +339,8 @@ export function Board({
       : t("warnings.unknown")
   }
 
-  function run(
-    action: () => Promise<SaveResult>,
-    // When Personal asks the leader to confirm: who, and how to place them anyway.
-    confirmAs?: Omit<Confirm, "reasons">,
-    {
-      keepSelected,
-      expected,
-    }: { keepSelected?: boolean; expected?: ExpectedChange } = {},
-  ) {
-    const finish = operations?.begin(groupName, expected)
-    if (finish === null) return
-    setFailure(null)
-    startTransition(async () => {
-      let answer: SaveResult
-      try {
-        answer = await action()
-      } catch {
-        answer = { ok: false, code: "unavailable", data: {} }
-      }
-      finish?.(answer, mounted.current && !!confirmAs)
-      if (!mounted.current || "skipped" in answer) return
-      if (!answer.ok && answer.code === "unavailable" && finish) {
-        setQualifying(null)
-        return
-      }
-      if (answer.ok) {
-        if (!keepSelected) {
-          cancel()
-          setTiming(null)
-        }
-      } else if (answer.code === "confirmation_required" && confirmAs) {
-        setConfirm({
-          ...confirmAs,
-          reasons: (answer.data.reasons as Reason[] | undefined) ?? [],
-        })
-        return
-      } else {
-        setFailure({ code: answer.code, data: answer.data })
-      }
-      if (!finish) router.refresh()
-    })
-  }
-
-  // Personal doesn't refuse a finished shift, so a page left open checks again here.
-  function changePlaces(
-    shift: BoardShift,
-    action: () => Promise<ActionResult>,
-  ) {
-    run(async () =>
-      hasEnded(shift, Date.now())
-        ? { ok: false, code: "shift_ended", data: {} }
-        : action(),
-    )
-  }
-
   function shiftName(shift: BoardShift): string {
     return `${dayLabel.format(new Date(`${osloDay(shift.starts_at)}T12:00:00Z`))} ${shift.title} ${osloTime(shift.starts_at)}`
-  }
-
-  function approvalTarget(
-    shift: BoardShift,
-    place: BoardPlace,
-  ): ApprovalTarget {
-    return {
-      group_id: week.group_id,
-      group_name: groupName,
-      version: week.version,
-      shift_id: shift.shift_id,
-      starts_at: shift.starts_at,
-      ends_at: shift.ends_at,
-      place_id: place.place_id,
-      position: place.position,
-      place_kind: place.place_kind,
-    }
-  }
-
-  function confirmTarget(name: string, target: ApprovalTarget) {
-    const time = (instant: string) => `${osloDay(instant)} ${osloTime(instant)}`
-    return window.confirm(
-      t("pool.approveAbsence", {
-        name,
-        bar: target.group_name,
-        start: time(target.starts_at),
-        end: time(target.ends_at),
-        kind: t(`kinds.${target.place_kind}`),
-        position: target.position,
-        place: target.place_id,
-      }),
-    )
-  }
-
-  function approveElsewhere(member: PoolMember) {
-    const input = window.prompt(t("pool.target", { name: member.name }))
-    if (input === null) return
-    let value: unknown
-    try {
-      value = JSON.parse(input)
-    } catch {
-      value = null
-    }
-    const parsed = approvalTargetSchema.safeParse(value)
-    if (!parsed.success || parsed.data.group_id === week.group_id) {
-      setFailure({ code: "invalid_input", data: {} })
-      return
-    }
-    const target = parsed.data
-    if (confirmTarget(member.name, target)) {
-      run(() =>
-        approveSimultaneousWork(week.group_id, target, member.volunteer_id),
-      )
-    }
-  }
-
-  function placeOn(
-    placeId: number,
-    volunteerId: number,
-    override = false,
-    helperName = "",
-    initialChoice = choice,
-  ) {
-    const member = members.get(volunteerId)
-    const name = member?.name ?? helperName
-    const found = findPlace(week, placeId)
-    if (!found) return
-    const { shift, place } = found
-    const { fromAsk, askRevision, stale, observed } = placementAsk(
-      initialChoice,
-      shift,
-      volunteerId,
-    )
-    if (stale) {
-      forget(choice, volunteerId)
-      setFailure({ code: "wish_changed", data: {} })
-      return
-    }
-    if (
-      member &&
-      week.state === "published" &&
-      shift.previous_wishes?.includes(volunteerId) &&
-      !override &&
-      !window.confirm(t("pool.confirmHistory", { name }))
-    )
-      return
-    // An Ask can arrive between clicks. Keep it if the save fails and the
-    // Planner retries from the same selection.
-    if (!override && choice !== observed) remember(observed)
-    const save = async () => {
-      const result = await placeVolunteer({
-        placeId,
-        volunteerId,
-        override,
-        ...(fromAsk && { fromAsk: true, askRevision }),
-        version: week.version,
-      })
-      if (!result.ok && result.code === "wish_changed")
-        forget(observed, volunteerId)
-      return result
-    }
-    run(
-      async () => {
-        const attempt = trackPlacement(observed, placeId, volunteerId)
-        try {
-          const answer = await save()
-          if (
-            !mounted.current ||
-            !attempt.current() ||
-            answer.ok ||
-            answer.code !== "absence_approval_required"
-          )
-            return answer
-          const target = approvalTarget(shift, place)
-          if (!confirmTarget(name, target)) return answer
-          const approved = await approveSimultaneousWork(
-            week.group_id,
-            target,
-            volunteerId,
-          )
-          if (!approved.ok) return approved
-          if (!mounted.current || !attempt.current())
-            return { skipped: "placementSkipped", version: approved.version }
-          return save()
-        } finally {
-          attempt.finish()
-        }
-      },
-      {
-        name,
-        choice: observed,
-        placeId,
-        volunteerId,
-        target: confirmationTarget(week, members, placeId, volunteerId),
-        confirm: () =>
-          placeOn(placeId, volunteerId, true, helperName, observed),
-      },
-      { expected: { placeId, volunteerId } },
-    )
-  }
-
-  function moveTo(placeId: number, swapWith?: string, override = false) {
-    if (!moving) return
-    if (phone && !override) {
-      const found = findPlace(week, placeId)
-      if (
-        !found ||
-        !window.confirm(
-          [placeLabel(found.shift, found.place), swapWith]
-            .filter(Boolean)
-            .join(" · "),
-        )
-      )
-        return
-    }
-    const current = moving
-    run(
-      () =>
-        movePlacement({
-          placementId: current.placement_id,
-          placeId,
-          exchange: swapWith !== undefined,
-          override,
-          version: week.version,
-        }),
-      {
-        name: current.name,
-        swapWith,
-        choice,
-        placeId,
-        target: confirmationTarget(week, members, placeId),
-        confirm: () => moveTo(placeId, swapWith, true),
-      },
-    )
   }
 
   // A refusal as text. A missing course is named, from the pool.
@@ -708,67 +433,10 @@ export function Board({
       return
     if (andPublish && publishAsk !== question) return
     setPublishAsk(null)
-    run(
-      async () => {
-        if (
-          week.state === "published" &&
-          suggestions.some(s => !s.ask_revision)
-        )
-          return {
-            ok: false as const,
-            code: "wish_changed",
-            data: {},
-            placed: 0,
-          }
-        showSuggestions(false)
-        const placed = await acceptSuggestions({
-          pairs: suggestions.map(s => ({
-            placeId: s.place_id,
-            volunteerId: s.volunteer_id,
-            ...(s.ask_revision && { askRevision: s.ask_revision }),
-          })),
-          version: week.version,
-        })
-        const progress: SaveProgress = {
-          placed: placed.placed,
-          total: suggestions.length,
-          lastVersion: placed.ok
-            ? (placed.version ?? week.version)
-            : (placed.lastVersion ?? week.version),
-          publication: andPublish && placed.placed === suggestions.length,
-        }
-
-        if (!placed.ok) return { ...placed, progress }
-        if (placed.version === null)
-          return { ok: false, code: "week_version_missing", data: {}, progress }
-        if (!andPublish) return placed
-        if (!mounted.current)
-          return {
-            skipped: "publicationSkipped",
-            version: placed.version,
-            progress,
-          }
-        return finishPublication(progress, placed.version)
-      },
-      undefined,
-      andPublish ? { expected: { state: "published" } } : {},
-    )
-  }
-
-  async function finishPublication(
-    progress: SaveProgress,
-    version: number,
-  ): Promise<SaveResult> {
-    try {
-      const answer = await publishWeek(version)
-      return answer.ok ? answer : { ...answer, progress }
-    } catch {
-      return { ok: false, code: "unavailable", data: {}, progress }
-    }
+    saveSuggestions(suggestions, andPublish, () => showSuggestions(false))
   }
 
   const reviewInstructions = useRef<HTMLParagraphElement>(null)
-  const publication = operations?.publication
   const [reviewedVersion, setReviewedVersion] = useState<number | null>(null)
   if (
     reviewedVersion !== null &&
@@ -782,28 +450,7 @@ export function Board({
 
   function publish() {
     setPublishAsk(null)
-    run(
-      () =>
-        publication
-          ? finishPublication(
-              { ...publication, lastVersion: week.version },
-              week.version,
-            )
-          : publishWeek(week.version),
-      undefined,
-      {
-        expected: { state: "published" },
-      },
-    )
-  }
-
-  function publishWeek(version: number) {
-    return setWeekState({
-      groupId: week.group_id,
-      week: week.week_start,
-      publish: true,
-      version,
-    })
+    publishWeek()
   }
 
   const errorText = failure
@@ -948,12 +595,12 @@ export function Board({
             <Button
               disabled={pending}
               onClick={() =>
-                run(() =>
+                run(version =>
                   copyPreviousWeek({
                     groupId: week.group_id,
                     week: week.week_start,
                     fromWeek: addDays(week.week_start, -7),
-                    version: week.version,
+                    version,
                   }),
                 )
               }
@@ -1032,12 +679,12 @@ export function Board({
                 return
               if (week.state === "published") {
                 run(
-                  () =>
+                  version =>
                     setWeekState({
                       groupId: week.group_id,
                       week: week.week_start,
                       publish: false,
-                      version: week.version,
+                      version,
                     }),
                   undefined,
                   { expected: { state: "draft" } },
@@ -1157,19 +804,18 @@ export function Board({
           member={qualifyingMember}
           onClose={() => setQualifying(null)}
           onWeek={patch =>
-            run(
+            runPerson(
               () =>
                 setVolunteerWeek({
                   volunteerId: qualifyingMember.volunteer_id,
                   week: week.week_start,
                   ...patch,
                 }),
-              undefined,
-              { keepSelected: true },
+              true,
             )
           }
           onTrains={(kind, on) =>
-            run(
+            runPerson(
               () =>
                 setTakesTrainees({
                   groupId: week.group_id,
@@ -1177,8 +823,7 @@ export function Board({
                   placeKind: kind,
                   takesTrainees: on,
                 }),
-              undefined,
-              { keepSelected: true },
+              true,
             )
           }
           onChange={(kind, status) => {
@@ -1193,7 +838,7 @@ export function Board({
               })
               return
             }
-            run(
+            runPerson(
               () =>
                 status === "none"
                   ? removeQualification({
@@ -1207,13 +852,12 @@ export function Board({
                       placeKind: kind,
                       status,
                     }),
-              undefined,
-              { keepSelected: true },
+              true,
             )
           }}
         />
       )}
-      {(saving || operations?.saving) && (
+      {saving && (
         <p
           aria-live="polite"
           className={
@@ -1460,10 +1104,10 @@ export function Board({
                                               shiftName(shift),
                                           )) &&
                                         run(
-                                          () =>
+                                          version =>
                                             removePlacement({
                                               placementId: p.placement_id,
-                                              version: week.version,
+                                              version,
                                             }),
                                           undefined,
                                           {
@@ -1509,7 +1153,7 @@ export function Board({
                                       )}
                                       onCancel={() => setTiming(null)}
                                       onSave={(from, to) =>
-                                        run(() =>
+                                        run(version =>
                                           setPlacementTimes({
                                             placementId: p.placement_id,
                                             arrivesAt:
@@ -1520,7 +1164,7 @@ export function Board({
                                               to === osloTime(shift.ends_at)
                                                 ? null
                                                 : timeOnShift(shift, to),
-                                            version: week.version,
+                                            version,
                                           }),
                                         )
                                       }
@@ -1684,16 +1328,16 @@ export function Board({
                           now={now}
                           shift={shift}
                           onAdd={() =>
-                            changePlaces(shift, () =>
+                            changePlaces(shift, version =>
                               addSkjenkerPlace({
                                 shiftId: shift.shift_id,
-                                version: week.version,
+                                version,
                               }),
                             )
                           }
                           onRemove={placeId =>
-                            changePlaces(shift, () =>
-                              removePlace({ placeId, version: week.version }),
+                            changePlaces(shift, version =>
+                              removePlace({ placeId, version }),
                             )
                           }
                         />

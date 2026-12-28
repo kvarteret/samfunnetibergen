@@ -1667,3 +1667,92 @@ it.each(["saving", "checking", "paused"])(
     expect(acceptSuggestions).toHaveBeenCalledOnce()
   },
 )
+
+it("guards a move and publication in the same turn while another Week remains writable", async () => {
+  const reply =
+    Promise.withResolvers<Awaited<ReturnType<typeof movePlacement>>>()
+  vi.mocked(movePlacement).mockReturnValueOnce(reply.promise)
+  vi.mocked(setWeekState).mockResolvedValue({ ok: true, version: 6 })
+  const { visit } = await show()
+  await click("Move Ada")
+  await act(async () => {
+    button("Move Ada to Bartender").click()
+    button("Publish week").click()
+  })
+  expect(movePlacement).toHaveBeenCalledTimes(1)
+  expect(setWeekState).not.toHaveBeenCalled()
+  await visit(nextWeek)
+  await click("Publish week")
+  expect(setWeekState).toHaveBeenCalledExactlyOnceWith({
+    groupId: 7,
+    week: nextWeek.week_start,
+    publish: true,
+    version: 3,
+  })
+  await act(async () => reply.resolve({ ok: true, version: 5 }))
+  await visit({ ...nextWeek, version: 6, state: "published" })
+  expect(button("Back to draft").disabled).toBe(false)
+  await visit(week)
+  await visit({ ...week, version: 4 })
+  expect(button("Publish week").disabled).toBe(true)
+  await visit({ ...week, version: 5 })
+  await click("Publish week")
+  expect(setWeekState).toHaveBeenLastCalledWith({
+    groupId: 7,
+    week: monday,
+    publish: true,
+    version: 5,
+  })
+})
+
+it("checks a Placement saved without a version before allowing publication", async () => {
+  vi.mocked(placeVolunteer).mockResolvedValueOnce({ ok: true, version: null })
+  vi.mocked(checkWeek).mockResolvedValueOnce(3).mockResolvedValueOnce(5)
+  vi.mocked(setWeekState).mockResolvedValueOnce({ ok: true, version: 6 })
+  const { visit } = await show()
+  await click("Robin")
+  await click("Place Robin as Bartender")
+  expect(checkWeek).toHaveBeenCalledExactlyOnceWith("first", 7, monday)
+  await visit({ ...week })
+  expect(button("Publish week").disabled).toBe(true)
+  await click("Check again")
+  await visit({ ...week, version: 4 })
+  expect(button("Publish week").disabled).toBe(true)
+  await visit({ ...week, version: 5 })
+  await click("Publish week")
+  expect(placeVolunteer).toHaveBeenCalledTimes(1)
+  expect(setWeekState).toHaveBeenCalledExactlyOnceWith({
+    groupId: 7,
+    week: monday,
+    publish: true,
+    version: 5,
+  })
+})
+
+it("checks publication without a version against the last accepted Placement", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+    ok: true,
+    placed: 5,
+    version: 8,
+  })
+  vi.mocked(setWeekState).mockResolvedValueOnce({ ok: true, version: null })
+  vi.mocked(checkWeek).mockResolvedValueOnce(8).mockResolvedValueOnce(9)
+  const { refresh } = await acceptFive()
+  expect(document.body.textContent).toContain("Confirmed saves: 5 of 5")
+  await refresh(Promise.resolve([]), { ...week, version: 8 })
+  expect(button("Publish week").disabled).toBe(true)
+  await click("Check again")
+  await refresh(Promise.resolve([]), {
+    ...week,
+    version: 9,
+    state: "published",
+  })
+  expect(button("Back to draft").disabled).toBe(false)
+  expect(acceptSuggestions).toHaveBeenCalledOnce()
+  expect(setWeekState).toHaveBeenCalledExactlyOnceWith({
+    groupId: 7,
+    week: monday,
+    publish: true,
+    version: 8,
+  })
+})
