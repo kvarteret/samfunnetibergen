@@ -904,7 +904,10 @@
     },
     "actions": {
       "copyPrevious": "Copy previous week",
-      "suggest": "Suggest",
+      "suggest": "Suggest staffing",
+      "loadingSuggestions": "Loading suggestions …",
+      "failedSuggestions": "Could not load staffing suggestions.",
+      "retrySuggestions": "Try again",
       "hideSuggestions": "Hide suggestions",
       "acceptAll": "{count, plural, one {Accept # suggestion} other {Accept # suggestions}}",
       "noSuggestions": "No suggestions: nobody who answered want or can fits the open places.",

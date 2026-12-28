@@ -901,7 +901,10 @@
     },
     "actions": {
       "copyPrevious": "Kopier forrige uke",
-      "suggest": "Lag forslag",
+      "suggest": "Foreslå bemanning",
+      "loadingSuggestions": "Henter forslag …",
+      "failedSuggestions": "Kunne ikke hente bemanningsforslag.",
+      "retrySuggestions": "Prøv igjen",
       "hideSuggestions": "Skjul forslag",
       "acceptAll": "{count, plural, one {Godta # forslag} other {Godta # forslag}}",
       "noSuggestions": "Ingen forslag: ingen som svarte vil eller kan passer de ledige plassene.",

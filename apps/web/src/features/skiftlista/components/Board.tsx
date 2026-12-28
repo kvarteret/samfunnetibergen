@@ -30,7 +30,6 @@ import {
   copyPreviousWeek,
   movePlacement,
   placeVolunteer,
-  rememberBar,
   removePlace,
   removePlacement,
   removeQualification,
@@ -125,19 +124,17 @@ function daysUntil(day: string, today: string): number {
 export function Board({
   week,
   pool,
-  suggestions,
-  suggestionsFailed,
-  hints,
+  suggestionRequest,
+  initiallyShown,
+  rememberBar,
   now,
   today,
 }: {
   week: BoardWeek
   pool: PoolMember[]
-  suggestions: Suggestion[] | null
-  // Asked for, but Personal didn't answer.
-  suggestionsFailed: boolean
-  // The engine's suggestions for the week, for ranking the pool.
-  hints: Suggestion[]
+  suggestionRequest: Promise<Suggestion[] | null>
+  initiallyShown: boolean
+  rememberBar: boolean
   // When the page was made, in milliseconds.
   now: number
   today: string
@@ -146,6 +143,40 @@ export function Board({
   const locale = useLocale()
   const router = useRouter()
   const pathname = usePathname()
+  const [shown, showSuggestions] = useState(initiallyShown)
+  const [retrying, startRetry] = useTransition()
+  const retryStarted = useRef(false)
+  useEffect(() => {
+    if (!retrying) retryStarted.current = false
+  }, [retrying])
+
+  function retrySuggestions() {
+    if (retryStarted.current) return
+    retryStarted.current = true
+    startRetry(() => router.refresh())
+  }
+
+  const [proposal, setProposal] = useState<{
+    request: typeof suggestionRequest
+    data: Suggestion[] | null
+  } | null>(null)
+
+  // A refresh replaces the request even if only Wishes changed. Never show
+  // the previous result during the render before the new effect runs.
+  useEffect(() => {
+    let active = true
+    function finish(data: Suggestion[] | null) {
+      if (active) setProposal({ request: suggestionRequest, data })
+    }
+    suggestionRequest.then(finish, () => finish(null))
+    return () => {
+      active = false
+    }
+  }, [suggestionRequest])
+  const result =
+    proposal?.request === suggestionRequest ? proposal.data : undefined
+  const hints = result ?? []
+  const suggestions = shown ? (result ?? null) : null
   const [selection, setSelected] = useState<SelectedPlace | null>(null)
   const selected = selection && refreshSelection(week.shifts, selection)
   if (selected !== selection) setSelected(selected)
@@ -176,8 +207,14 @@ export function Board({
 
   // The board opens on this bar next time, unless the leader has their own.
   useEffect(() => {
-    void rememberBar(week.group_id)
-  }, [week.group_id])
+    if (!rememberBar) return
+    void fetch("/api/skiftlista/bar", {
+      method: "POST",
+      headers: { "X-Skiftlista-Bar": String(week.group_id) },
+    }).catch(() => {
+      // A failed preference save must not interrupt planning.
+    })
+  }, [rememberBar, week.group_id])
 
   function downloadSheet() {
     const weekday = new Intl.DateTimeFormat(locale, {
@@ -338,6 +375,7 @@ export function Board({
           ...confirmAs,
           reasons: (answer.data.reasons as Reason[] | undefined) ?? [],
         })
+        return
       } else {
         setFailure({ code: answer.code, data: answer.data })
       }
@@ -487,15 +525,6 @@ export function Board({
         version,
       })
     })
-  }
-
-  function showSuggestions(show: boolean) {
-    const params = new URLSearchParams(window.location.search)
-    // Asked again after it failed: the address is the same, so ask for fresh data.
-    if (show && params.get("forslag") === "1") return router.refresh()
-    if (show) params.set("forslag", "1")
-    else params.delete("forslag")
-    router.push(`${pathname}?${params.toString()}`)
   }
 
   // Someone already on the chosen shift doesn't need it.
@@ -835,13 +864,11 @@ export function Board({
           </Button>
           <Button
             disabled={pending}
-            onClick={() => showSuggestions(suggestions === null)}
+            onClick={() => showSuggestions(!shown)}
             size="sm"
             variant="neutral"
           >
-            {suggestions === null
-              ? t("actions.suggest")
-              : t("actions.hideSuggestions")}
+            {!shown ? t("actions.suggest") : t("actions.hideSuggestions")}
           </Button>
           {suggestions !== null && suggestions.length > 0 && (
             <Button
@@ -864,7 +891,12 @@ export function Board({
             </Button>
           )}
           <Button
-            disabled={pending}
+            disabled={
+              pending ||
+              (week.state === "draft" &&
+                summary.free > 0 &&
+                result === undefined)
+            }
             onClick={() => {
               if (week.state === "published") {
                 run(() =>
@@ -897,9 +929,17 @@ export function Board({
           onDone={() => setReportOpen(false)}
         />
       )}
-      {suggestionsFailed && (
+      {shown && (retrying || result === undefined) && (
+        <p role="status">{t("actions.loadingSuggestions")}</p>
+      )}
+      {shown && !retrying && result === null && (
         <Alert variant="destructive">
-          <AlertDescription>{t("errors.unavailable")}</AlertDescription>
+          <AlertDescription>
+            {t("actions.failedSuggestions")}
+            <Button size="sm" disabled={pending} onClick={retrySuggestions}>
+              {t("actions.retrySuggestions")}
+            </Button>
+          </AlertDescription>
         </Alert>
       )}
       {suggestions !== null && suggestions.length === 0 && (
@@ -947,7 +987,7 @@ export function Board({
           }}
         />
       )}
-      {publishAsk && (
+      {publishAsk && offered.length > 0 && (
         <PublishQuestion
           free={summary.free}
           count={offered.length}

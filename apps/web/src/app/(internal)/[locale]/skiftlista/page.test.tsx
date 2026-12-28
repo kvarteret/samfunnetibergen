@@ -5,6 +5,10 @@ import { Board } from "@/features/skiftlista/components/Board"
 import { loadBoard } from "@/features/skiftlista/server/board"
 import SkiftlistaPage from "./page"
 
+const session = vi.hoisted(() => vi.fn(() => "first"))
+vi.mock("@/features/skiftlista/server/personal", () => ({
+  boardSessionKey: session,
+}))
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
 }))
@@ -47,10 +51,15 @@ describe("SkiftlistaPage", () => {
           groups: [],
           week: { group_id: groupId, week_start: week, shifts: [] },
           pool: [],
-          hints: [],
-          suggestions: null,
+          suggestionRequest: Promise.resolve([]),
         }) as unknown as Awaited<ReturnType<typeof loadBoard>>,
     )
+  })
+
+  it("resets selections when another account opens the same Week", async () => {
+    const key = await boardKey(7, "2027-01-11")
+    session.mockReturnValueOnce("second")
+    expect(await boardKey(7, "2027-01-11")).not.toBe(key)
   })
 
   it("starts the board afresh for another week or bar, not for suggestions", async () => {

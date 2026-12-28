@@ -64,7 +64,7 @@ it("requires Week data even when Personal answers 204", async () => {
 })
 
 const week = "2026-12-21"
-const request = { groupId: 99, lastUsed: null, week, withSuggestions: true }
+const request = { groupId: 99, lastUsed: null, week }
 it.each([
   { group_id: 2 },
   { week_start: "2026-12-14" },

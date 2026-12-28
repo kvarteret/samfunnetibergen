@@ -1,5 +1,6 @@
 import "server-only"
 
+import { createHash } from "node:crypto"
 import { cookies } from "next/headers"
 import type { z } from "zod"
 
@@ -21,6 +22,12 @@ import { codeBodySchema } from "../domain/types"
 
 const SESSION_COOKIE =
   process.env.PERSONAL_SESSION_COOKIE_NAME?.trim() || "kvarteret_session"
+// Reset client selections on a session change without exposing the cookie.
+export async function boardSessionKey() {
+  const session = (await cookies()).get(SESSION_COOKIE)?.value ?? ""
+  return createHash("sha256").update(session).digest("hex")
+}
+
 const CLIENT_HEADER = "X-Skiftlista-Client"
 const TIMEOUT_MS = 8000
 
