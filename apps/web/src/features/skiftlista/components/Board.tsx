@@ -61,7 +61,10 @@ import {
   placeSlots,
   rankByDay,
   rankPool,
+  refreshSelection,
+  type SelectedPlace,
   shiftHas,
+  shiftStatus,
   summarize,
   timeOnShift,
   trainingHasNoEffect,
@@ -85,7 +88,6 @@ import { xlsx } from "../domain/xlsx"
 import { DayLinkButton } from "./DayLinkButton"
 import { SkjenkerCount } from "./SkjenkerCount"
 
-type Selected = { place: BoardPlace; shift: BoardShift }
 type Failure = {
   code: string
   data: Record<string, unknown>
@@ -144,7 +146,9 @@ export function Board({
   const locale = useLocale()
   const router = useRouter()
   const pathname = usePathname()
-  const [selected, setSelected] = useState<Selected | null>(null)
+  const [selection, setSelected] = useState<SelectedPlace | null>(null)
+  const selected = selection && refreshSelection(week.shifts, selection)
+  if (selected !== selection) setSelected(selected)
   // The person chosen first, when a leader starts from the pool.
   const [chosen, setChosen] = useState<number | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -438,7 +442,6 @@ export function Board({
       const fit = placeFit(chosenMember, shift, place)
       return [
         t("board.insertLabel", { name: chosenMember.name, ...where }),
-        fit.replaces && t("board.replaces", { name: fit.replaces }),
         ...fit.missingCourses.map(name => t("board.missingCourse", { name })),
         ...fit.notes.map(note => t(`board.notes.${note}`)),
       ]
@@ -1104,22 +1107,34 @@ export function Board({
                     >
                       <div
                         style={slots ? { gridRow: 1 } : undefined}
-                        className="flex items-baseline justify-between gap-2 text-sm"
+                        className="flex flex-col gap-1"
                       >
-                        <span className="text-foreground-muted">
-                          {osloTime(shift.starts_at)}–{osloTime(shift.ends_at)}
-                          {shift.title !== row.title && (
-                            <span className="block font-heading text-foreground">
-                              {shift.title}
-                            </span>
+                        <ShiftStrip shift={shift} />
+                        <div className="flex items-baseline justify-between gap-2 text-sm">
+                          <span className="text-foreground-muted">
+                            {osloTime(shift.starts_at)}–
+                            {osloTime(shift.ends_at)}
+                            {shift.title !== row.title && (
+                              <span className="block font-heading text-foreground">
+                                {shift.title}
+                              </span>
+                            )}
+                          </span>
+                          {shift.cancelled && (
+                            <Tag variant="outline">{t("board.cancelled")}</Tag>
                           )}
-                        </span>
-                        {shift.cancelled && (
-                          <Tag variant="outline">{t("board.cancelled")}</Tag>
-                        )}
+                        </div>
                       </div>
                       {shift.places.map((place, placeIndex) => {
                         const free = isFree(place)
+                        const replacement =
+                          free && place.placements.length > 0
+                            ? t("board.replacementFor", {
+                                name: new Intl.ListFormat(locale).format(
+                                  place.placements.map(p => p.name),
+                                ),
+                              })
+                            : null
                         const isSelected =
                           selected?.place.place_id === place.place_id
                         const suggestion = suggestedFor.get(place.place_id)
@@ -1346,7 +1361,12 @@ export function Board({
                                 aria-pressed={
                                   chosenMember ? undefined : isSelected
                                 }
-                                aria-label={placeLabel(shift, place)}
+                                aria-label={[
+                                  placeLabel(shift, place),
+                                  replacement,
+                                ]
+                                  .filter(Boolean)
+                                  .join(". ")}
                                 disabled={pending}
                                 onClick={() =>
                                   moving
@@ -1381,6 +1401,11 @@ export function Board({
                                 <span className="text-xs uppercase tracking-widest">
                                   {t(`kinds.${place.place_kind}`)}
                                 </span>
+                                {replacement && (
+                                  <span className="text-xs font-heading text-foreground">
+                                    {replacement}
+                                  </span>
+                                )}
                                 {fit && chosenMember ? (
                                   <>
                                     <span className="font-heading">
@@ -1388,13 +1413,6 @@ export function Board({
                                         name: chosenMember.name,
                                       })}
                                     </span>
-                                    {fit.replaces && (
-                                      <span className="text-xs text-foreground-muted">
-                                        {t("board.replaces", {
-                                          name: fit.replaces,
-                                        })}
-                                      </span>
-                                    )}
                                     {fit.missingCourses.map(course => (
                                       <span
                                         key={course}
@@ -1660,6 +1678,34 @@ function useFitToScreen(ref: RefObject<HTMLElement | null>): number | null {
     }
   }, [ref])
   return height
+}
+
+/** What a shift still needs, or that it is full, as a strip on top of its card. */
+function ShiftStrip({ shift }: { shift: BoardShift }) {
+  const t = useTranslations("Skiftlista")
+  const locale = useLocale()
+  const status = shiftStatus(shift)
+  if (!status) return null
+  return (
+    <div
+      className={cn(
+        "-mx-2 -mt-2 rounded-t-base px-2 py-1 font-heading text-xs",
+        status.state === "full"
+          ? "bg-success/15 text-foreground"
+          : "bg-destructive/10 text-foreground",
+      )}
+    >
+      {status.state === "full"
+        ? `✓ ${t("board.status.full")}`
+        : t("board.status.missing", {
+            list: new Intl.ListFormat(locale, { type: "conjunction" }).format(
+              status.missing.map(([kind, count]) =>
+                t(`board.status.kinds.${kind}`, { count }),
+              ),
+            ),
+          })}
+    </div>
+  )
 }
 
 /** A row's cards span its lines: the time, one line per place, then warnings. */

@@ -53,9 +53,10 @@ export function personalLoginUrl(next = "/skiftlista"): string {
 }
 
 function versionFrom(response: Response): number | null {
-  const etag = response.headers.get("ETag")?.replace(/^W\//, "")
-  const value = etag ? Number(etag.replaceAll('"', "")) : Number.NaN
-  return Number.isInteger(value) ? value : null
+  const etag = response.headers.get("ETag")
+  if (!etag || !/^"(0|[1-9][0-9]*)"$/.test(etag)) return null
+  const value = Number(etag.slice(1, -1))
+  return Number.isSafeInteger(value) ? value : null
 }
 
 /**
@@ -107,7 +108,7 @@ export async function callShifts<T>(
       ? { ok: false, status: response.status, ...parsed.data }
       : { ok: false, status: response.status, code: "unavailable", data: {} }
   }
-  if (schema === null || response.status === 204) {
+  if (schema === null) {
     return { ok: true, data: undefined as T, version: versionFrom(response) }
   }
   const parsed = schema.safeParse(await response.json().catch(() => null))

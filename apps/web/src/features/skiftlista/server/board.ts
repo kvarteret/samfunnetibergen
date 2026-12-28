@@ -68,6 +68,8 @@ export async function loadBoard({
     callShifts(`${base}/suggestions`, z.array(suggestionSchema)),
   ])
   if (!board.ok) return failure(board.code)
+  if (board.data.group_id !== group.group_id || board.data.week_start !== week)
+    return { status: "unavailable" }
   if (!pool.ok) return failure(pool.code)
   return {
     status: "ready",

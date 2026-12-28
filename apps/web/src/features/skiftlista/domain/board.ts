@@ -200,6 +200,36 @@ export function isFree(place: BoardPlace): boolean {
   return place.placements.every(p => p.absent)
 }
 
+export type SelectedPlace = { place: BoardPlace; shift: BoardShift }
+
+export function refreshSelection(
+  shifts: BoardShift[],
+  selected: SelectedPlace,
+): SelectedPlace | null {
+  const shift = shifts.find(s => s.shift_id === selected.shift.shift_id)
+  if (!shift || shift.cancelled) return null
+  if (shift === selected.shift) return selected
+  const place = shift.places.find(p => p.place_id === selected.place.place_id)
+  // Opening requests on a full Shift can intentionally select an occupied Place.
+  if (!place || (isFree(selected.place) && !isFree(place))) return null
+  return { shift, place }
+}
+
+export function shiftStatus(shift: BoardShift) {
+  if (shift.cancelled) return null
+  const missing = new Map<BoardPlace["place_kind"], number>()
+  for (const place of shift.places) {
+    if (isFree(place)) {
+      missing.set(place.place_kind, (missing.get(place.place_kind) ?? 0) + 1)
+    }
+  }
+  if (!missing.size) {
+    if (shift.warnings.some(w => w.code === "shift_uncovered")) return null
+    return { state: "full" } as const
+  }
+  return { state: "missing", missing: [...missing] } as const
+}
+
 export function hasEnded(shift: BoardShift, now: number): boolean {
   return Date.parse(shift.ends_at) <= now
 }
@@ -664,8 +694,6 @@ export type PlaceFit = {
   notes: FitNote[]
   // good: answered want and nothing against; ok: can or no answer; poor: a note.
   tone: "good" | "ok" | "poor"
-  // Someone off sick on the place, whom this person would replace.
-  replaces: string | null
   // Required courses they lack; Personal refuses unless a leader may override.
   missingCourses: string[]
 }
@@ -692,7 +720,6 @@ export function placeFit(
   if (!qualified) {
     notes.push(kind === "skiftleder" ? "onlySkiftleder" : "notQualified")
   }
-  const replaces = place.placements.find(p => p.absent)?.name ?? null
   const missing = member.missing_courses
   // A missing course is shown, and the leader confirms it when placing.
   const tone =
@@ -705,7 +732,6 @@ export function placeFit(
     answer,
     notes,
     tone,
-    replaces,
     missingCourses: missing.map(c => c.name),
   }
 }
