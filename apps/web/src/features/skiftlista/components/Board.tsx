@@ -8,6 +8,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -217,7 +218,7 @@ export function Board({
   const [pending, startTransition] = useTransition()
   const [reportOpen, setReportOpen] = useState(false)
   // Publishing a draft week with free places asks about the suggestions first.
-  const [publishAsk, setPublishAsk] = useState(false)
+  const [publishAsk, setPublishAsk] = useState<string | null>(null)
   // A day picked in the header: the pool is sorted by the answers for that day.
   const [day, setDay] = useState<string | null>(null)
   const poolRef = useRef<HTMLElement>(null)
@@ -268,7 +269,31 @@ export function Board({
   // Both bulk actions require the complete Week proposal, even when the
   // page was opened with forslag=1 or the Planner returns to the day view.
   const reviewing = shown && !compact
-  const suggestions = reviewing ? (result ?? null) : null
+  // Wishes can change without advancing the staffing version. Keep the
+  // ordered review through loading, but never transfer it to changed input.
+  const reviewKey =
+    result &&
+    JSON.stringify([
+      week.group_id,
+      week.week_start,
+      week.version,
+      result.map(s => [
+        s.shift_id,
+        s.place_id,
+        s.volunteer_id,
+        s.answer,
+        s.role,
+        s.shifts_so_far,
+      ]),
+    ])
+  const [reviewed, setReviewed] = useState<string | null>(null)
+  if (!reviewing && reviewed !== null) setReviewed(null)
+  if (reviewing && reviewKey && reviewKey !== reviewed) {
+    if (reviewed !== null) showSuggestions(false)
+    else setReviewed(reviewKey)
+  }
+  const suggestions =
+    reviewing && reviewed === reviewKey ? (result ?? null) : null
   function reviewWeek() {
     if (compact) {
       setPlanning(true)
@@ -684,31 +709,47 @@ export function Board({
     if (target) placeOn(target.place.place_id, volunteerId)
   }
 
-  // The suggestions the publish question offers: those on screen, else the
-  // engine's for the week.
-  const offered = suggestions ?? hints
+  // A pending request or leaving Week review dismisses the old question.
+  const question = reviewKey && `${reviewing}:${summary.free}:${reviewKey}`
+  const suggestionButton = useRef<HTMLButtonElement>(null)
+  const staleQuestion = publishAsk !== null && publishAsk !== question
+  useLayoutEffect(() => {
+    if (!staleQuestion) return
+    setPublishAsk(null)
+    // Removing the modal can leave the keyboard on the document body.
+    if (document.activeElement === document.body)
+      suggestionButton.current?.focus()
+  }, [staleQuestion])
 
-  function publish(withSuggestions: Suggestion[] = []) {
-    setPublishAsk(false)
+  function accept(andPublish: boolean) {
+    if (pending || retrying || !suggestions?.length || reviewed !== reviewKey)
+      return
+    if (andPublish && publishAsk !== question) return
+    setPublishAsk(null)
     run(async () => {
-      let version = week.version
-      if (withSuggestions.length > 0) {
-        const placed = await acceptSuggestions({
-          pairs: withSuggestions.map(s => ({
-            placeId: s.place_id,
-            volunteerId: s.volunteer_id,
-          })),
-          version,
-        })
-        if (!placed.ok) return placed
-        version = placed.version ?? version
-      }
-      return setWeekState({
-        groupId: week.group_id,
-        week: week.week_start,
-        publish: true,
-        version,
+      const placed = await acceptSuggestions({
+        pairs: suggestions.map(s => ({
+          placeId: s.place_id,
+          volunteerId: s.volunteer_id,
+        })),
+        version: week.version,
       })
+      if (!andPublish || !placed.ok) return placed
+      return publishWeek(placed.version ?? week.version)
+    })
+  }
+
+  function publish() {
+    setPublishAsk(null)
+    run(() => publishWeek(week.version))
+  }
+
+  function publishWeek(version: number) {
+    return setWeekState({
+      groupId: week.group_id,
+      week: week.week_start,
+      publish: true,
+      version,
     })
   }
 
@@ -1133,6 +1174,7 @@ export function Board({
           </Button>
           <Button
             disabled={pending}
+            ref={suggestionButton}
             onClick={() => (reviewing ? showSuggestions(false) : reviewWeek())}
             size="sm"
             variant="neutral"
@@ -1142,17 +1184,7 @@ export function Board({
           {suggestions !== null && suggestions.length > 0 && (
             <Button
               disabled={pending}
-              onClick={() =>
-                run(() =>
-                  acceptSuggestions({
-                    pairs: suggestions.map(s => ({
-                      placeId: s.place_id,
-                      volunteerId: s.volunteer_id,
-                    })),
-                    version: week.version,
-                  }),
-                )
-              }
+              onClick={() => accept(false)}
               size="sm"
               variant="neutral"
             >
@@ -1194,8 +1226,8 @@ export function Board({
                     version: week.version,
                   }),
                 )
-              } else if (summary.free > 0 && offered.length > 0) {
-                setPublishAsk(true)
+              } else if (summary.free > 0 && hints.length > 0) {
+                setPublishAsk(question ?? null)
               } else {
                 publish()
               }
@@ -1274,17 +1306,17 @@ export function Board({
           }}
         />
       )}
-      {publishAsk && offered.length > 0 && (
+      {publishAsk && !staleQuestion && hints.length > 0 && (
         <PublishQuestion
           free={summary.free}
-          count={offered.length}
+          count={hints.length}
           shown={suggestions !== null}
-          onCancel={() => setPublishAsk(false)}
+          onCancel={() => setPublishAsk(null)}
           onShow={() => {
-            setPublishAsk(false)
+            setPublishAsk(null)
             reviewWeek()
           }}
-          onAccept={() => publish(offered)}
+          onAccept={() => accept(true)}
           onPublish={() => publish()}
         />
       )}
