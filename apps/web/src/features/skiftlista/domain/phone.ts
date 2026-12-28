@@ -1,6 +1,14 @@
 import { addDays, type BoardGrid, osloDay, shiftStatus } from "./board"
 import type { BoardShift } from "./types"
 
+export function searchWindow(start: string, batch: number) {
+  const count = 4
+  const weeks = Array.from({ length: count }, (_, i) =>
+    addDays(start, 7 * (count * batch + i + 1)),
+  )
+  return { weeks, through: addDays(weeks[weeks.length - 1], 6) }
+}
+
 export function weekDays(start: string) {
   return Array.from({ length: 7 }, (_, i) => addDays(start, i))
 }
