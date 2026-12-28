@@ -12,13 +12,19 @@ export type PlaceKind = z.infer<typeof placeKindSchema>
 export const wishAnswerSchema = z.enum(["want", "can", "cannot"])
 export type WishAnswer = z.infer<typeof wishAnswerSchema>
 
-export const codeBodySchema = z.object({
-  code: z.string(),
+const codeBody = z.object({
+  code: z.string().min(1),
   data: z.record(z.string(), z.unknown()),
 })
+const reasonsSchema = z.array(codeBody).nonempty()
+export const codeBodySchema = codeBody.refine(
+  body =>
+    body.code !== "confirmation_required" ||
+    reasonsSchema.safeParse(body.data.reasons).success,
+)
 export type CodeBody = z.infer<typeof codeBodySchema>
 
-export const warningSchema = codeBodySchema.extend({
+export const warningSchema = codeBody.extend({
   severity: z.enum(["problem", "warning"]),
 })
 export type ShiftWarning = z.infer<typeof warningSchema>
@@ -95,7 +101,7 @@ export const weekSchema = z.object({
   group_id: z.number(),
   week_start: z.string(),
   state: z.enum(["draft", "published"]),
-  version: z.number(),
+  version: z.number().int().nonnegative(),
   changed_after_publish_at: z.string().nullable(),
   shifts: z.array(shiftSchema),
 })

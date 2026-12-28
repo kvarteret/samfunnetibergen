@@ -12,6 +12,8 @@ it("returns staffing while suggestions are held and scopes every refresh to auth
   read.mockImplementation((path: string) => {
     if (path === "/groups") return { ok: true, data: [{ group_id: group }] }
     if (path.endsWith("/suggestions")) return held.promise
+    if (path.endsWith(week))
+      return { ok: true, data: { group_id: group, week_start: week } }
     return { ok: true, data: [] }
   })
   const first = await loadBoard(params)
