@@ -1,6 +1,6 @@
 "use server"
 
-import type { ActionResult } from "../domain/types"
+import { type ActionResult, placeKindSchema } from "../domain/types"
 import { callShifts, type PersonalResult } from "../server/personal"
 
 /**
@@ -18,7 +18,15 @@ function result(answer: PersonalResult<unknown>): ActionResult {
 }
 
 function positive(value: number): boolean {
-  return Number.isInteger(value) && value > 0
+  return Number.isSafeInteger(value) && value > 0
+}
+
+function validVersion(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0
+}
+
+function date(value: string): boolean {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
 }
 
 function invalid(): ActionResult {
@@ -31,7 +39,14 @@ export async function placeVolunteer(input: {
   override: boolean
   version: number
 }): Promise<ActionResult> {
-  if (!positive(input.placeId) || !positive(input.volunteerId)) return invalid()
+  if (
+    !input ||
+    !positive(input.placeId) ||
+    !positive(input.volunteerId) ||
+    !validVersion(input.version) ||
+    typeof input.override !== "boolean"
+  )
+    return invalid()
   return result(
     await callShifts(`/places/${input.placeId}/placements`, null, {
       method: "POST",
@@ -45,7 +60,8 @@ export async function removePlacement(input: {
   placementId: number
   version: number
 }): Promise<ActionResult> {
-  if (!positive(input.placementId)) return invalid()
+  if (!input || !validVersion(input.version) || !positive(input.placementId))
+    return invalid()
   return result(
     await callShifts(`/placements/${input.placementId}`, null, {
       method: "DELETE",
@@ -58,7 +74,8 @@ export async function addSkjenkerPlace(input: {
   shiftId: number
   version: number
 }): Promise<ActionResult> {
-  if (!positive(input.shiftId)) return invalid()
+  if (!input || !validVersion(input.version) || !positive(input.shiftId))
+    return invalid()
   return result(
     await callShifts(`/shifts/${input.shiftId}/places`, null, {
       method: "POST",
@@ -73,7 +90,8 @@ export async function removePlace(input: {
   placeId: number
   version: number
 }): Promise<ActionResult> {
-  if (!positive(input.placeId)) return invalid()
+  if (!input || !validVersion(input.version) || !positive(input.placeId))
+    return invalid()
   return result(
     await callShifts(`/places/${input.placeId}`, null, {
       method: "DELETE",
@@ -90,10 +108,17 @@ export async function acceptSuggestions(input: {
   pairs: { placeId: number; volunteerId: number }[]
   version: number
 }): Promise<ActionResult & { placed: number }> {
+  if (
+    !input ||
+    !Array.isArray(input.pairs) ||
+    !input.pairs.length ||
+    !validVersion(input.version)
+  )
+    return { ...invalid(), placed: 0 }
   let version = input.version
   let placed = 0
   for (const pair of input.pairs) {
-    if (!positive(pair.placeId) || !positive(pair.volunteerId)) {
+    if (!pair || !positive(pair.placeId) || !positive(pair.volunteerId)) {
       return { ...invalid(), placed }
     }
     const answer: PersonalResult<unknown> = await callShifts(
@@ -108,7 +133,7 @@ export async function acceptSuggestions(input: {
     if (!answer.ok) return { ...result(answer), placed }
     placed += 1
     // The save succeeded. Without its version we must refresh before another write.
-    if (answer.version === null) {
+    if (answer.version === null || answer.version <= version) {
       return { ok: false, code: "week_version_missing", data: {}, placed }
     }
     version = answer.version
@@ -122,9 +147,14 @@ export async function setWeekState(input: {
   publish: boolean
   version: number
 }): Promise<ActionResult> {
-  if (!positive(input.groupId) || !/^\d{4}-\d{2}-\d{2}$/.test(input.week)) {
+  if (
+    !input ||
+    !validVersion(input.version) ||
+    !positive(input.groupId) ||
+    !date(input.week) ||
+    typeof input.publish !== "boolean"
+  )
     return invalid()
-  }
   const action = input.publish ? "publish" : "unpublish"
   return result(
     await callShifts(
@@ -144,14 +174,14 @@ export async function copyPreviousWeek(input: {
   fromWeek: string
   version: number
 }): Promise<ActionResult> {
-  const day = /^\d{4}-\d{2}-\d{2}$/
   if (
+    !input ||
+    !validVersion(input.version) ||
     !positive(input.groupId) ||
-    !day.test(input.week) ||
-    !day.test(input.fromWeek)
-  ) {
+    !date(input.week) ||
+    !date(input.fromWeek)
+  )
     return invalid()
-  }
   return result(
     await callShifts(
       `/groups/${input.groupId}/weeks/${input.week}/copy`,
@@ -171,7 +201,14 @@ export async function setTakesTrainees(input: {
   placeKind: "skiftleder" | "skjenker" | "kokk"
   takesTrainees: boolean
 }): Promise<ActionResult> {
-  if (!positive(input.groupId) || !positive(input.volunteerId)) return invalid()
+  if (
+    !input ||
+    !positive(input.groupId) ||
+    !positive(input.volunteerId) ||
+    !placeKindSchema.safeParse(input.placeKind).success ||
+    typeof input.takesTrainees !== "boolean"
+  )
+    return invalid()
   return result(
     await callShifts(
       `/groups/${input.groupId}/volunteers/${input.volunteerId}/qualifications/${input.placeKind}/takes-trainees`,
@@ -189,7 +226,15 @@ export async function movePlacement(input: {
   override?: boolean
   version: number
 }): Promise<ActionResult> {
-  if (!positive(input.placementId) || !positive(input.placeId)) return invalid()
+  if (
+    !input ||
+    !validVersion(input.version) ||
+    !positive(input.placementId) ||
+    !positive(input.placeId) ||
+    typeof input.exchange !== "boolean" ||
+    (input.override !== undefined && typeof input.override !== "boolean")
+  )
+    return invalid()
   return result(
     await callShifts(`/placements/${input.placementId}/move`, null, {
       method: "POST",
@@ -210,7 +255,14 @@ export async function setPlacementTimes(input: {
   leavesAt: string | null
   version: number
 }): Promise<ActionResult> {
-  if (!positive(input.placementId)) return invalid()
+  if (
+    !input ||
+    !validVersion(input.version) ||
+    !positive(input.placementId) ||
+    (input.arrivesAt !== null && typeof input.arrivesAt !== "string") ||
+    (input.leavesAt !== null && typeof input.leavesAt !== "string")
+  )
+    return invalid()
   return result(
     await callShifts(`/placements/${input.placementId}/times`, null, {
       method: "PUT",
@@ -227,9 +279,14 @@ export async function setVolunteerWeek(input: {
   off?: boolean
   note?: string | null
 }): Promise<ActionResult> {
-  if (!positive(input.volunteerId) || !/^\d{4}-\d{2}-\d{2}$/.test(input.week)) {
+  if (
+    !input ||
+    !positive(input.volunteerId) ||
+    !date(input.week) ||
+    (input.off !== undefined && typeof input.off !== "boolean") ||
+    (input.note != null && typeof input.note !== "string")
+  )
     return invalid()
-  }
   const body: Record<string, unknown> = {}
   if (input.off !== undefined) body.off = input.off
   if (input.note !== undefined) body.note = input.note
@@ -255,7 +312,14 @@ export async function setQualification(input: {
   placeKind: "skiftleder" | "skjenker" | "kokk"
   status: "in_training" | "approved"
 }): Promise<ActionResult> {
-  if (!positive(input.groupId) || !positive(input.volunteerId)) return invalid()
+  if (
+    !input ||
+    !positive(input.groupId) ||
+    !positive(input.volunteerId) ||
+    !placeKindSchema.safeParse(input.placeKind).success ||
+    (input.status !== "in_training" && input.status !== "approved")
+  )
+    return invalid()
   return result(
     await callShifts(
       `/groups/${input.groupId}/volunteers/${input.volunteerId}/qualifications/${input.placeKind}`,
@@ -271,7 +335,13 @@ export async function removeQualification(input: {
   volunteerId: number
   placeKind: "skiftleder" | "skjenker" | "kokk"
 }): Promise<ActionResult> {
-  if (!positive(input.groupId) || !positive(input.volunteerId)) return invalid()
+  if (
+    !input ||
+    !positive(input.groupId) ||
+    !positive(input.volunteerId) ||
+    !placeKindSchema.safeParse(input.placeKind).success
+  )
+    return invalid()
   return result(
     await callShifts(
       `/groups/${input.groupId}/volunteers/${input.volunteerId}/qualifications/${input.placeKind}`,
