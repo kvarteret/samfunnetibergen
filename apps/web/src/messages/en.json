@@ -863,6 +863,22 @@
     "closed": "Closed"
   },
   "Skiftlista": {
+    "recovery": {
+      "placementSkipped": "Approval saved. The requested placement was not saved.",
+      "publicationSkipped": "Suggestions saved. Publication was not sent.",
+      "confirmation": "A change needs confirmation.",
+      "published": "The week is published.",
+      "draft": "The week is a draft.",
+      "placed": "{name} is in that place.",
+      "different": "The requested assignment is not shown. Review the week before trying again.",
+      "stillPresent": "The assignment is still listed.",
+      "removed": "The assignment is no longer listed.",
+      "away": "Check the save for",
+      "checking": "Check the latest week before continuing.",
+      "checked": "Personal confirmed the current week. Review it before repeating any missing change.",
+      "failed": "The change was refused. Review the week before trying again.",
+      "retry": "Check again"
+    },
     "numbers": {
       "title": "Shift numbers in the weekly schedule",
       "help": "Shifts with the same number in the same Bar can share an answer in Wishes. Numbers follow start time for each weekday by default. Choose an available number or clear the field to restore automatic numbering. Only new Shifts are affected.",

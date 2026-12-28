@@ -860,6 +860,22 @@
     "closed": "Stengt"
   },
   "Skiftlista": {
+    "recovery": {
+      "placementSkipped": "Godkjenningen er lagret. Plasseringen ble ikke lagret.",
+      "publicationSkipped": "Forslagene er lagret. Forespørselen om publisering ble ikke sendt.",
+      "confirmation": "En endring må bekreftes.",
+      "published": "Uka er publisert.",
+      "draft": "Uka er et utkast.",
+      "placed": "{name} står på denne plassen.",
+      "different": "Plasseringen vises ikke. Se gjennom uka før du prøver igjen.",
+      "stillPresent": "Plasseringen vises fortsatt.",
+      "removed": "Plasseringen vises ikke lenger.",
+      "away": "Sjekk lagringen for",
+      "checking": "Sjekk den oppdaterte uken før du fortsetter.",
+      "checked": "Personal har bekreftet uken. Se gjennom den før du gjentar en endring som mangler.",
+      "failed": "Endringen ble avvist. Se gjennom uken før du prøver igjen.",
+      "retry": "Sjekk på nytt"
+    },
     "numbers": {
       "title": "Skiftnumre i ukeplanen",
       "help": "Skift med samme nummer i samme bar kan få ett felles svar i Ønsker. Som standard følger numrene starttid per ukedag. Velg et ledig nummer eller tøm feltet for automatisk nummerering. Endringer gjelder bare nye skift.",

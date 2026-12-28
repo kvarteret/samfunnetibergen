@@ -9,6 +9,7 @@ const session = vi.hoisted(() => vi.fn(() => "first"))
 vi.mock("@/features/skiftlista/server/personal", () => ({
   boardSessionKey: session,
 }))
+vi.mock("@/i18n/navigation", () => ({ Link: "a", useRouter: vi.fn() }))
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
 }))
