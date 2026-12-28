@@ -34,6 +34,13 @@ function date(value: string): boolean {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
 }
 
+function validRevision(value: string | undefined) {
+  return (
+    value === undefined ||
+    (typeof value === "string" && /^[a-f0-9]{64}$/.test(value))
+  )
+}
+
 function invalid(): ActionResult {
   return { ok: false, code: "invalid_input", data: {} }
 }
@@ -62,6 +69,7 @@ export async function approveSimultaneousWork(
 
 export async function placeVolunteer(input: {
   fromAsk?: boolean
+  askRevision?: string
   placeId: number
   volunteerId: number
   override: boolean
@@ -72,6 +80,7 @@ export async function placeVolunteer(input: {
     !positive(input.placeId) ||
     !positive(input.volunteerId) ||
     !validVersion(input.version) ||
+    !validRevision(input.askRevision) ||
     (input.fromAsk !== undefined && typeof input.fromAsk !== "boolean") ||
     typeof input.override !== "boolean"
   )
@@ -83,6 +92,7 @@ export async function placeVolunteer(input: {
         volunteer_id: input.volunteerId,
         override: input.override,
         ...(input.fromAsk && { from_ask: true }),
+        ...(input.askRevision && { ask_revision: input.askRevision }),
       },
       version: input.version,
     }),
@@ -138,7 +148,7 @@ export async function removePlace(input: {
  * returned. Stops at the first refusal, so the leader sees what is left.
  */
 export async function acceptSuggestions(input: {
-  pairs: { placeId: number; volunteerId: number }[]
+  pairs: { placeId: number; volunteerId: number; askRevision?: string }[]
   version: number
 }): Promise<ActionResult & { placed: number }> {
   if (
@@ -151,7 +161,12 @@ export async function acceptSuggestions(input: {
   let version = input.version
   let placed = 0
   for (const pair of input.pairs) {
-    if (!pair || !positive(pair.placeId) || !positive(pair.volunteerId)) {
+    if (
+      !pair ||
+      !validRevision(pair.askRevision) ||
+      !positive(pair.placeId) ||
+      !positive(pair.volunteerId)
+    ) {
       return { ...invalid(), placed }
     }
     const answer: PersonalResult<unknown> = await callShifts(
@@ -163,6 +178,7 @@ export async function acceptSuggestions(input: {
           volunteer_id: pair.volunteerId,
           override: false,
           from_suggestion: true,
+          ...(pair.askRevision && { ask_revision: pair.askRevision }),
         },
         version,
       },

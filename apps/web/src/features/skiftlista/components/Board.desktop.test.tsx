@@ -473,3 +473,41 @@ it("leaves focus elsewhere when the publication question becomes stale", async (
   expect(document.querySelector("dialog")).toBeNull()
   expect(document.activeElement).toBe(other)
 })
+
+it("keeps the reviewed suggestion's Ask even if the Week has a newer one", async () => {
+  vi.mocked(acceptSuggestions).mockResolvedValue({
+    ok: false,
+    code: "wish_changed",
+    data: {},
+    placed: 0,
+  })
+  const data = structuredClone(week)
+  data.state = "published"
+  data.shifts[0].requested_by = [9]
+  data.shifts[0].ask_revisions = { 9: "replacement" }
+  await show(
+    Promise.resolve([{ ...proposal[0], ask_revision: "original" }]),
+    pool,
+    data,
+  )
+  await click("Suggest staffing")
+  await click("Accept 1 suggestion")
+  expect(acceptSuggestions).toHaveBeenCalledWith({
+    pairs: [{ placeId: 12, volunteerId: 9, askRevision: "original" }],
+    version: 3,
+  })
+})
+
+it("requires fresh review when only the Ask revision changes", async () => {
+  const first = { ...proposal[0], ask_revision: "original" }
+  const refresh = await show(Promise.resolve([first]))
+  await click("Suggest staffing")
+  await click("Publish week")
+  const previous = button("Accept the suggestions and publish")
+  await refresh(Promise.resolve([{ ...first, ask_revision: "replacement" }]))
+  await act(async () => previous.click())
+  expect(document.querySelector("dialog")).toBeNull()
+  expect(document.body.textContent).not.toContain("Accept 1 suggestion")
+  expect(acceptSuggestions).not.toHaveBeenCalled()
+  expect(setWeekState).not.toHaveBeenCalled()
+})

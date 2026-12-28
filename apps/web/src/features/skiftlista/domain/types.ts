@@ -71,6 +71,7 @@ const shiftSchema = z.object({
   // Who asked for the shift after the week was published and is not on it.
   previous_wishes: z.array(z.number()).optional(),
   requested_by: z.array(z.number()).default([]),
+  ask_revisions: z.record(z.string(), z.string().min(1)).optional(),
   wish_counts: z.object({
     want: z.number(),
     can: z.number(),
@@ -157,6 +158,7 @@ export const poolMemberSchema = z.object({
 export type PoolMember = z.infer<typeof poolMemberSchema>
 
 export const suggestionSchema = z.object({
+  ask_revision: z.string().min(1).nullish(),
   place_id: z.number(),
   shift_id: z.number(),
   volunteer_id: z.number(),

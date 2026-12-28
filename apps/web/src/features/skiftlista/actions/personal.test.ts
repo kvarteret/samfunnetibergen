@@ -229,3 +229,24 @@ it("rejects a non-boolean Ask flag before placement", async () => {
   ).toMatchObject({ ok: false, code: "invalid_input" })
   expect(send).not.toHaveBeenCalled()
 })
+
+it.each(["", " ", "original", "A".repeat(64), 7, null])(
+  "does not drop or forward an invalid Ask revision %j",
+  async askRevision => {
+    const send = vi.fn().mockResolvedValue(saved('"5"'))
+    vi.stubGlobal("fetch", send)
+    const pair = { ...pairs[0], askRevision: askRevision as string }
+    expect(
+      await actions.placeVolunteer({
+        ...pair,
+        version: 4,
+        override: true,
+        fromAsk: true,
+      }),
+    ).toMatchObject({ ok: false, code: "invalid_input" })
+    expect(
+      await actions.acceptSuggestions({ pairs: [pair], version: 4 }),
+    ).toMatchObject({ ok: false, code: "invalid_input", placed: 0 })
+    expect(send).not.toHaveBeenCalled()
+  },
+)
