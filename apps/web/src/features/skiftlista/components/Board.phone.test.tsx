@@ -205,6 +205,27 @@ it("confirms removals and moves without dragging", async () => {
     version: 3,
   })
 })
+it("lets a Planner cancel withdrawal and shows a refusal after confirmation", async () => {
+  vi.mocked(setWeekState).mockResolvedValueOnce({
+    ok: false,
+    code: "not_permitted",
+    data: {},
+  })
+  await show({ ...week, state: "published" })
+  await click("More options")
+  confirm.mockReturnValueOnce(false)
+  await click("Back to draft")
+  expect(setWeekState).not.toHaveBeenCalled()
+  await click("Back to draft")
+  expect(setWeekState).toHaveBeenCalledExactlyOnceWith({
+    groupId: 7,
+    week: monday,
+    publish: false,
+    version: 3,
+  })
+  expect(host.textContent).toContain("You're not allowed to do this.")
+})
+
 it("only publishes the displayed Week through More after confirmation", async () => {
   vi.mocked(setWeekState).mockResolvedValue({
     ok: false,

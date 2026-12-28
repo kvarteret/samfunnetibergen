@@ -402,6 +402,20 @@ export function useChanges(
     }
   }
 
+  function withdrawWeek() {
+    run(
+      version =>
+        setWeekState({
+          groupId: week.group_id,
+          week: week.week_start,
+          publish: false,
+          version,
+        }),
+      undefined,
+      { expected: { state: "draft" } },
+    )
+  }
+
   function publishWeek() {
     run(
       version =>
@@ -445,5 +459,6 @@ export function useChanges(
     moveTo,
     saveSuggestions,
     publishWeek,
+    withdrawWeek,
   }
 }

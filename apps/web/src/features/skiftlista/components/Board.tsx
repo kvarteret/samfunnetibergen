@@ -28,7 +28,6 @@ import {
   setQualification,
   setTakesTrainees,
   setVolunteerWeek,
-  setWeekState,
 } from "../actions/board"
 import {
   addDays,
@@ -71,6 +70,7 @@ import { PlacementTimes } from "./PlacementTimes"
 import { ReportProblem } from "./ReportProblem"
 import { SkjenkerCount } from "./SkjenkerCount"
 import { type Reason, useChanges } from "./useChanges"
+import { usePublication } from "./usePublication"
 import { useSelection } from "./useSelection"
 import { useSuggestions } from "./useSuggestions"
 import { usePool, VolunteerPool } from "./VolunteerPool"
@@ -147,6 +147,7 @@ export function Board({
     moveTo,
     saveSuggestions,
     publishWeek,
+    withdrawWeek,
   } = useChanges(week, groupName, members, selection, phone, placeLabel)
   const [planning, setPlanning] = useState(false)
   const [more, setMore] = useState(false)
@@ -157,7 +158,6 @@ export function Board({
     suggestionRequest,
     initiallyShown,
     compact,
-    free: summary.free,
     pending,
     saveSuggestions,
   })
@@ -215,6 +215,18 @@ export function Board({
     openWeek()
     proposal.show()
   }
+  const release = usePublication({
+    week,
+    summary,
+    phone,
+    compact,
+    openWeek,
+    proposal,
+    pending,
+    publication,
+    publishWeek,
+    withdrawWeek,
+  })
   const [picked, pick] = useState(requestedDay)
   const [previousDay, setPreviousDay] = useState(requestedDay)
   if (previousDay !== requestedDay) {
@@ -357,23 +369,6 @@ export function Board({
     )
       return
     if (target) placeOn(target.place.place_id, volunteerId)
-  }
-
-  const reviewInstructions = useRef<HTMLParagraphElement>(null)
-  const [reviewedVersion, setReviewedVersion] = useState<number | null>(null)
-  if (
-    reviewedVersion !== null &&
-    (!publication || compact || reviewedVersion !== week.version)
-  )
-    setReviewedVersion(null)
-  const needsReview =
-    publication &&
-    publication.lastVersion !== week.version &&
-    reviewedVersion !== week.version
-
-  function publish() {
-    proposal.dismiss()
-    publishWeek()
   }
 
   const errorText = failure
@@ -566,75 +561,20 @@ export function Board({
             </Button>
           )}
           <Button
-            key={needsReview ? "review" : "publish"}
-            disabled={
-              pending ||
-              (!publication &&
-                week.state === "draft" &&
-                summary.free > 0 &&
-                proposal.awaitingResult)
-            }
-            onClick={event => {
-              if (needsReview) {
-                if (event.detail === 0) reviewInstructions.current?.focus()
-                openWeek()
-                proposal.hide()
-                setReviewedVersion(week.version)
-                return
-              }
-              if (
-                phone &&
-                !window.confirm(
-                  t("phone.confirm", {
-                    action: t(
-                      week.state === "draft"
-                        ? "actions.publish"
-                        : "actions.unpublish",
-                    ),
-                    week: isoWeekNumber(week.week_start),
-                    date: week.week_start,
-                    problems: summary.problems,
-                    warnings: summary.warnings,
-                    free: summary.free,
-                  }),
-                )
-              )
-                return
-              if (week.state === "published") {
-                run(
-                  version =>
-                    setWeekState({
-                      groupId: week.group_id,
-                      week: week.week_start,
-                      publish: false,
-                      version,
-                    }),
-                  undefined,
-                  { expected: { state: "draft" } },
-                )
-              } else if (!publication && summary.free > 0 && hints.length > 0) {
-                proposal.ask()
-              } else {
-                publish()
-              }
-            }}
+            key={release.needsReview ? "review" : "publish"}
+            disabled={release.disabled}
+            onClick={event => release.request(event.detail === 0)}
             size="sm"
             variant={week.state === "draft" ? "default" : "neutral"}
           >
-            {needsReview
-              ? t("recovery.review")
-              : publication
-                ? t("recovery.publishOnly")
-                : week.state === "draft"
-                  ? t("actions.publish")
-                  : t("actions.unpublish")}
+            {release.label}
           </Button>
         </div>
       </div>
 
-      {(needsReview || reviewedVersion !== null) && (
+      {release.showInstructions && (
         <p
-          ref={reviewInstructions}
+          ref={release.reviewInstructions}
           role="status"
           tabIndex={-1}
           className="focus-brutal"
@@ -706,18 +646,18 @@ export function Board({
           }}
         />
       )}
-      {proposal.questionOpen && (
+      {release.questionOpen && (
         <PublishQuestion
           free={summary.free}
           count={hints.length}
           shown={suggestions !== null}
-          onCancel={proposal.dismiss}
+          onCancel={release.dismiss}
           onShow={() => {
-            proposal.dismiss()
+            release.dismiss()
             reviewWeek()
           }}
-          onAccept={proposal.acceptAndPublish}
-          onPublish={() => publish()}
+          onAccept={release.acceptAndPublish}
+          onPublish={release.publish}
         />
       )}
       {qualifyingMember && (

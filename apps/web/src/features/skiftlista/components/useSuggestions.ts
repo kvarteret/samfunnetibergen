@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useTransition,
-} from "react"
+import { useEffect, useRef, useState, useTransition } from "react"
 import { useRouter } from "@/i18n/navigation"
 import type { BoardWeek, Suggestion } from "../domain/types"
 import type { useChanges } from "./useChanges"
@@ -14,7 +8,6 @@ export function useSuggestions({
   suggestionRequest,
   initiallyShown,
   compact,
-  free,
   pending,
   saveSuggestions,
 }: {
@@ -22,7 +15,6 @@ export function useSuggestions({
   suggestionRequest: Promise<Suggestion[] | null>
   initiallyShown: boolean
   compact: boolean
-  free: number
 } & Pick<ReturnType<typeof useChanges>, "pending" | "saveSuggestions">) {
   const router = useRouter()
   const [shown, showSuggestions] = useState(initiallyShown)
@@ -89,24 +81,10 @@ export function useSuggestions({
   const suggestions =
     reviewing && reviewed === reviewKey ? (result ?? null) : null
 
-  const [publishAsk, setPublishAsk] = useState<string | null>(null)
-  // A pending request or leaving Week review dismisses the old question.
-  const question = reviewKey && `${reviewing}:${free}:${reviewKey}`
   const suggestionButton = useRef<HTMLButtonElement>(null)
-  const staleQuestion = publishAsk !== null && publishAsk !== question
-  useLayoutEffect(() => {
-    if (!staleQuestion) return
-    setPublishAsk(null)
-    // Removing the modal can leave the keyboard on the document body.
-    if (document.activeElement === document.body)
-      suggestionButton.current?.focus()
-  }, [staleQuestion])
-
   function accept(andPublish: boolean) {
     if (pending || retrying || !suggestions?.length || reviewed !== reviewKey)
       return
-    if (andPublish && publishAsk !== question) return
-    setPublishAsk(null)
     saveSuggestions(suggestions, andPublish, () => showSuggestions(false))
   }
 
@@ -125,9 +103,7 @@ export function useSuggestions({
     button: suggestionButton,
     show: () => showSuggestions(true),
     hide: () => showSuggestions(false),
-    questionOpen: !!publishAsk && !staleQuestion && hints.length > 0,
-    ask: () => setPublishAsk(question ?? null),
-    dismiss: () => setPublishAsk(null),
+    reviewKey,
     accept: () => accept(false),
     acceptAndPublish: () => accept(true),
   }
