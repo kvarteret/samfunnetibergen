@@ -30,6 +30,7 @@ import {
   uncoveredTimes,
   weekStart,
 } from "./board"
+import { poolView } from "./pool"
 import {
   forgetAsk,
   placementAsk,
@@ -997,4 +998,62 @@ describe("Board choice", () => {
     moved.places[0].placements = []
     expect(resolveChoice(move, [moved], members).current).toBeNull()
   })
+})
+
+it("groups current Asks once ahead of published history, excluding assigned and unavailable historical Volunteers", () => {
+  const shift = {
+    ...WEEK.shifts[0],
+    requested_by: [1],
+    previous_wishes: [0, 1, 2, 3],
+  }
+  const pool = [
+    member("Already assigned", { volunteer_id: 0 }),
+    member("Robin", { volunteer_id: 1 }),
+    member("Alex", { volunteer_id: 2 }),
+    member("Away", { volunteer_id: 3, week_off: true }),
+    member("Trial", {
+      volunteer_id: 4,
+      trial: { ends_on: "2026-12-21", has_trial_shift: false },
+    }),
+  ]
+  const members = new Map(pool.map(m => [m.volunteer_id, m]))
+  function groups(state: BoardWeek["state"]) {
+    return poolView(
+      { ...WEEK, state, shifts: [shift] },
+      pool,
+      members,
+      { shift, place: shift.places[1] },
+      [],
+      { day: null, search: "", filters: [] },
+    ).groups
+  }
+  const published = groups("published")
+  expect(published.asks).toEqual([pool[1]])
+  expect(published.history).toEqual([pool[2]])
+  expect(published.needsShift).toEqual([pool[4]])
+  expect(published.others).toHaveLength(2)
+  expect(groups("draft").history).toEqual([])
+})
+
+it("ranks by the selected Shift before the header day, then restores the day", () => {
+  const alex = member("Alex", { wishes: { 2: "want", 3: "cannot" } })
+  const robin = member("Robin", { wishes: { 2: "cannot", 3: "want" } })
+  const pool = [alex, robin]
+  const members = new Map(pool.map(m => [m.volunteer_id, m]))
+  const shift = WEEK.shifts[0]
+  const controls = { day: "2026-12-15", filters: [], search: "" }
+  const byDay = () =>
+    poolView(WEEK, pool, members, null, [], controls).groups.others
+  expect(byDay()).toEqual([robin, alex])
+  expect(
+    poolView(
+      WEEK,
+      pool,
+      members,
+      { shift, place: shift.places[1] },
+      [],
+      controls,
+    ).groups.others,
+  ).toEqual([alex, robin])
+  expect(byDay()).toEqual([robin, alex])
 })
