@@ -3,7 +3,6 @@
 import { ArrowLeftRight, Clock, X } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import {
-  Fragment,
   type ReactNode,
   useEffect,
   useId,
@@ -32,7 +31,6 @@ import {
 import {
   addDays,
   type BoardFocus,
-  buildGrid,
   isFree,
   isoWeekNumber,
   mergeCourseWarnings,
@@ -51,7 +49,7 @@ import {
   WEEK_NOTE_MAX_LENGTH,
   warningCounts,
 } from "../domain/board"
-import { dayGrid, nextScheduledDay } from "../domain/phone"
+import { nextScheduledDay } from "../domain/phone"
 import { hoursOf, type QUALIFICATION_KINDS, trainerKinds } from "../domain/pool"
 import {
   type BoardPlace,
@@ -65,9 +63,10 @@ import {
 import { weekSheet } from "../domain/weekSheet"
 import { xlsx } from "../domain/xlsx"
 import { DayLinkButton } from "./DayLinkButton"
-import { PhoneDays, usePhone } from "./PhoneDays"
+import { usePhone } from "./PhoneDays"
 import { PlacementTimes } from "./PlacementTimes"
 import { ReportProblem } from "./ReportProblem"
+import { ScheduleGrid, type ShiftLayout } from "./ScheduleGrid"
 import { SkjenkerCount } from "./SkjenkerCount"
 import { type Reason, useChanges } from "./useChanges"
 import { usePublication } from "./usePublication"
@@ -241,8 +240,6 @@ export function Board({
     [week, explicitWeek, today],
   )
   const current = picked ?? next ?? (explicitWeek ? week.week_start : today)
-  const whole = useMemo(() => buildGrid(week), [week])
-  const grid = compact ? dayGrid(whole, current) : whole
   const top = useRef<HTMLDivElement>(null)
   const selectedId = selected?.place.place_id
   useEffect(() => {
@@ -409,6 +406,406 @@ export function Board({
       >
         {tag}
       </button>
+    )
+  }
+
+  function renderShift(
+    shift: BoardShift,
+    { title, slots, style }: ShiftLayout,
+  ) {
+    return (
+      <div
+        style={style}
+        data-pointed-out={
+          pointedOut && shiftHas(shift, pointedOut) ? "" : undefined
+        }
+        className={cn(
+          card,
+          "p-2 transition-opacity",
+          slots ? "grid grid-rows-subgrid" : "flex flex-col gap-2",
+          { "opacity-60": shift.cancelled },
+          pointedOut && !shiftHas(shift, pointedOut) && "opacity-30",
+        )}
+      >
+        <div
+          style={slots ? { gridRow: 1 } : undefined}
+          className="flex flex-col gap-1"
+        >
+          <ShiftStrip shift={shift} />
+          <div className="flex items-baseline justify-between gap-2 text-sm">
+            <span className="text-foreground-muted">
+              {osloTime(shift.starts_at)}–{osloTime(shift.ends_at)}
+              {shift.title !== title && (
+                <span className="block font-heading text-foreground">
+                  {shift.title}
+                </span>
+              )}
+            </span>
+            {shift.cancelled && (
+              <Tag variant="outline">{t("board.cancelled")}</Tag>
+            )}
+          </div>
+        </div>
+        {shift.places.map((place, placeIndex) => {
+          const free = isFree(place)
+          const replacement =
+            free && place.placements.length > 0
+              ? t("board.replacementFor", {
+                  name: new Intl.ListFormat(locale).format(
+                    place.placements.map(p => p.name),
+                  ),
+                })
+              : null
+          const isSelected = selected?.place.place_id === place.place_id
+          const suggestion = suggestedFor.get(place.place_id)
+          const fit = chosenMember ? placeFit(chosenMember, shift, place) : null
+          return (
+            <div
+              key={place.place_id}
+              style={
+                slots
+                  ? {
+                      gridRow: slots.indexOf(placeSlots(shift)[placeIndex]) + 2,
+                    }
+                  : undefined
+              }
+              className="flex flex-col gap-1"
+            >
+              {place.placements.map(p => (
+                <div
+                  key={p.placement_id}
+                  className={cn(
+                    "flex min-w-0 flex-col gap-1 rounded-base border border-border px-2 py-1 text-sm",
+                    pointedOut &&
+                      placementHas(p, pointedOut) &&
+                      pointedOutFrame,
+                  )}
+                >
+                  {/* The kind and the remove button on one line, so the name and
+                                    the labels below get the whole width. */}
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-xs uppercase tracking-widest text-foreground-muted">
+                      {t(`kinds.${place.place_kind}`)}
+                    </span>
+                    <span className="flex items-center">
+                      {moving && moving.placement_id !== p.placement_id ? (
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => moveTo(place.place_id, p.name)}
+                          className="focus-brutal rounded-base px-1 text-xs underline underline-offset-2"
+                        >
+                          {t("move.swap")}
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={t("move.start", {
+                              name: p.name,
+                            })}
+                            aria-pressed={
+                              moving?.placement_id === p.placement_id
+                            }
+                            disabled={pending}
+                            onClick={() => {
+                              toggleMove(p)
+                            }}
+                            className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
+                          >
+                            <ArrowLeftRight
+                              aria-hidden="true"
+                              className="size-4"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={t("times.open", {
+                              name: p.name,
+                            })}
+                            aria-pressed={timing === p.placement_id}
+                            disabled={pending}
+                            onClick={() =>
+                              setTiming(
+                                timing === p.placement_id
+                                  ? null
+                                  : p.placement_id,
+                              )
+                            }
+                            className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
+                          >
+                            <Clock aria-hidden="true" className="size-4" />
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={t("actions.remove", {
+                          name: p.name,
+                        })}
+                        disabled={pending}
+                        onClick={() =>
+                          (!phone ||
+                            window.confirm(
+                              t("actions.remove", {
+                                name: p.name,
+                              }) +
+                                " · " +
+                                shiftName(shift),
+                            )) &&
+                          run(
+                            version =>
+                              removePlacement({
+                                placementId: p.placement_id,
+                                version,
+                              }),
+                            undefined,
+                            {
+                              expected: {
+                                remove: p.placement_id,
+                              },
+                            },
+                          )
+                        }
+                        className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
+                      >
+                        <X aria-hidden="true" className="size-4" />
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex min-w-0 flex-col items-start gap-1">
+                    <span className={cn({ "line-through": p.absent })}>
+                      {p.name}
+                    </span>
+                    {(p.arrives_at || p.leaves_at) && (
+                      <span className="text-xs text-foreground-muted">
+                        {osloTime(p.arrives_at ?? shift.starts_at)}–
+                        {osloTime(p.leaves_at ?? shift.ends_at)}
+                      </span>
+                    )}
+                    {timing === p.placement_id && (
+                      <PlacementTimes
+                        disabled={pending}
+                        ends={osloTime(shift.ends_at)}
+                        from={osloTime(p.arrives_at ?? shift.starts_at)}
+                        starts={osloTime(shift.starts_at)}
+                        to={osloTime(p.leaves_at ?? shift.ends_at)}
+                        onCancel={() => setTiming(null)}
+                        onSave={(from, to) =>
+                          run(version =>
+                            setPlacementTimes({
+                              placementId: p.placement_id,
+                              arrivesAt:
+                                from === osloTime(shift.starts_at)
+                                  ? null
+                                  : timeOnShift(shift, from),
+                              leavesAt:
+                                to === osloTime(shift.ends_at)
+                                  ? null
+                                  : timeOnShift(shift, to),
+                              version,
+                            }),
+                          )
+                        }
+                      />
+                    )}
+                    {trainingRoles(shift, members).has(p.placement_id) && (
+                      <Tag
+                        className="max-w-full text-left text-xs whitespace-normal normal-case tracking-normal"
+                        variant="outline"
+                      >
+                        {t(
+                          `roles.${trainingRoles(shift, members).get(p.placement_id)}`,
+                        )}
+                      </Tag>
+                    )}
+                    {p.absent && (
+                      <Tag className="text-xs" variant="destructive">
+                        {t("board.absent")}
+                      </Tag>
+                    )}
+                    {p.absent && p.absence_message && (
+                      <span
+                        className="block max-w-full truncate text-xs text-foreground-muted"
+                        title={p.absence_message}
+                      >
+                        {p.absence_message}
+                      </span>
+                    )}
+                    {mergeCourseWarnings(p.warnings).map(w => (
+                      <Tag
+                        key={`${w.code}-${JSON.stringify(w.data)}`}
+                        className={cn(
+                          "max-w-full text-left text-xs whitespace-normal normal-case tracking-normal",
+                          w.severity !== "problem" && warningTag,
+                        )}
+                        variant={
+                          w.severity === "problem" ? "destructive" : "neutral"
+                        }
+                      >
+                        {warningText(w, shift)}
+                      </Tag>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {free && !shift.cancelled && (
+                <button
+                  type="button"
+                  aria-pressed={chosenMember ? undefined : isSelected}
+                  aria-label={[placeLabel(shift, place), replacement]
+                    .filter(Boolean)
+                    .join(". ")}
+                  disabled={pending}
+                  onClick={() =>
+                    moving
+                      ? moveTo(place.place_id)
+                      : chosenMember
+                        ? chooseVolunteer(chosenMember.volunteer_id, {
+                            place,
+                            shift,
+                          })
+                        : choosePlace(isSelected ? null : { place, shift })
+                  }
+                  className={cn(
+                    "focus-brutal flex flex-col items-start rounded-base border-2 border-dashed px-2 py-1 text-left text-sm",
+                    pointedOut === "free" && pointedOutFrame,
+                    fit
+                      ? {
+                          "border-success bg-success/10": fit.tone === "good",
+                          "border-secondary": fit.tone === "ok",
+                          "border-border opacity-60": fit.tone === "poor",
+                        }
+                      : isSelected
+                        ? "border-primary text-primary"
+                        : suggestion
+                          ? "border-primary/50 bg-primary/5"
+                          : "border-border text-foreground-muted",
+                  )}
+                >
+                  <span className="text-xs uppercase tracking-widest">
+                    {t(`kinds.${place.place_kind}`)}
+                  </span>
+                  {replacement && (
+                    <span className="text-xs font-heading text-foreground">
+                      {replacement}
+                    </span>
+                  )}
+                  {fit && chosenMember ? (
+                    <>
+                      <span className="font-heading">
+                        {t("board.insert", {
+                          name: chosenMember.name,
+                        })}
+                      </span>
+                      {fit.missingCourses.map(course => (
+                        <span key={course} className="text-xs text-primary">
+                          {t("board.missingCourse", {
+                            name: course,
+                          })}
+                        </span>
+                      ))}
+                      {fit.notes.map(note => (
+                        <span key={note} className="text-xs text-primary">
+                          {t(`board.notes.${note}`)}
+                        </span>
+                      ))}
+                    </>
+                  ) : moving ? (
+                    t("move.here", { name: moving.name })
+                  ) : isSelected ? (
+                    t("board.choose")
+                  ) : suggestion ? (
+                    <>
+                      <span>{suggestionText(suggestion)}</span>
+                      <span className="text-xs text-foreground-muted">
+                        {suggestionWhy(suggestion)}
+                      </span>
+                    </>
+                  ) : (
+                    t("board.free")
+                  )}
+                </button>
+              )}
+            </div>
+          )
+        })}
+        <div
+          style={slots ? { gridRow: slots.length + 2 } : undefined}
+          className="flex flex-col gap-2"
+        >
+          <SkjenkerCount
+            disabled={pending}
+            name={shiftName(shift)}
+            now={now}
+            shift={shift}
+            onAdd={() =>
+              changePlaces(shift, version =>
+                addSkjenkerPlace({
+                  shiftId: shift.shift_id,
+                  version,
+                }),
+              )
+            }
+            onRemove={placeId =>
+              changePlaces(shift, version => removePlace({ placeId, version }))
+            }
+          />
+          {shift.warnings.map(w => (
+            <Tag
+              key={`${w.code}-${JSON.stringify(w.data)}`}
+              className={cn(
+                "max-w-full text-left text-xs whitespace-normal normal-case tracking-normal",
+                w.severity !== "problem" && warningTag,
+                pointedOut && warningCounts(w, pointedOut) && pointedOutFrame,
+              )}
+              variant={w.severity === "problem" ? "destructive" : "neutral"}
+            >
+              {warningText(w, shift)}
+            </Tag>
+          ))}
+          <span className="text-xs text-foreground-muted">
+            {t("board.answers", shift.wish_counts)}
+          </span>
+          {week.state === "published" &&
+            !shift.cancelled &&
+            shift.requested_by.length > 0 && (
+              <button
+                type="button"
+                disabled={pending}
+                aria-label={t("board.showRequests")}
+                onClick={() => {
+                  choosePlace({
+                    place: shift.places.find(isFree) ?? shift.places[0],
+                    shift,
+                  })
+                }}
+                className="focus-brutal w-fit rounded-base"
+              >
+                <Tag
+                  className="w-fit text-xs normal-case tracking-normal underline underline-offset-2"
+                  variant="outline"
+                >
+                  {t("board.requests", {
+                    count: shift.requested_by.length,
+                  })}
+                </Tag>
+              </button>
+            )}
+          {chosenMember && (
+            <span className="text-xs font-heading">
+              {t("board.answerOf", {
+                name: chosenMember.name,
+                answer: t(
+                  chosenMember.week_off
+                    ? "pool.weekOff"
+                    : `wish.${chosenMember.wishes[String(shift.shift_id)] ?? "none"}`,
+                ).toLocaleLowerCase(locale),
+              })}
+            </span>
+          )}
+        </div>
+      </div>
     )
   }
 
@@ -733,568 +1130,50 @@ export function Board({
         </p>
       )}
 
-      {compact && !selected && (
-        <PhoneDays
-          week={week}
-          day={current}
-          onPick={chooseDate}
-          seek={
-            !picked && !explicitWeek && !next && !moving && !more && !pending
-          }
-        />
-      )}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        {compact && selected ? null : grid.rows.length === 0 ? (
-          <p className="text-foreground-muted">{t("board.noShifts")}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            {/* What the small buttons on a placed person do. */}
-            <p className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-foreground-muted">
-              <span className="inline-flex items-center gap-1">
-                <ArrowLeftRight aria-hidden="true" className="size-4" />
-                {t("board.legendMove")}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Clock aria-hidden="true" className="size-4" />
-                {t("board.legendTimes")}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <X aria-hidden="true" className="size-4" />
-                {t("board.legendRemove")}
-              </span>
-            </p>
-            <div
-              className={cn(
-                "grid gap-x-2 gap-y-2",
-                compact
-                  ? "[&_button]:min-h-11 [&_button]:min-w-11"
-                  : "min-w-[40rem]",
-              )}
-              style={{
-                gridTemplateColumns: `repeat(${grid.days.length}, minmax(0, 1fr))`,
-              }}
-            >
-              {!compact &&
-                grid.days.map(d => (
-                  <button
-                    key={d}
-                    type="button"
-                    aria-pressed={day === d}
-                    aria-label={t("pool.showDay", {
-                      day: dayLabel.format(new Date(`${d}T12:00:00Z`)),
-                    })}
-                    onClick={() => setDay(day === d ? null : d)}
-                    className={cn(
-                      "cursor-pointer rounded-base px-2 py-1 text-left font-heading transition-colors hover:bg-secondary/40 focus-visible:outline-2 focus-visible:outline-primary",
-                      {
-                        "bg-secondary text-secondary-foreground hover:bg-secondary":
-                          day === d,
-                      },
-                    )}
-                  >
-                    {dayLabel.format(new Date(`${d}T12:00:00Z`))}
-                  </button>
-                ))}
-              {grid.rows.map(row => (
-                <RowCells
-                  key={`${row.title}-${row.cells.flat()[0]?.shift_id}`}
-                  title={row.title}
-                  days={grid.days}
-                  cells={row.cells}
-                  slots={row.slots}
-                  activeDay={day}
-                >
-                  {(shift: BoardShift, slots: string[] | null) => (
-                    <div
-                      style={lineSpan(slots)}
-                      data-pointed-out={
-                        pointedOut && shiftHas(shift, pointedOut)
-                          ? ""
-                          : undefined
-                      }
-                      className={cn(
-                        card,
-                        "p-2 transition-opacity",
-                        slots
-                          ? "grid grid-rows-subgrid"
-                          : "flex flex-col gap-2",
-                        { "opacity-60": shift.cancelled },
-                        pointedOut &&
-                          !shiftHas(shift, pointedOut) &&
-                          "opacity-30",
-                      )}
-                    >
-                      <div
-                        style={slots ? { gridRow: 1 } : undefined}
-                        className="flex flex-col gap-1"
-                      >
-                        <ShiftStrip shift={shift} />
-                        <div className="flex items-baseline justify-between gap-2 text-sm">
-                          <span className="text-foreground-muted">
-                            {osloTime(shift.starts_at)}–
-                            {osloTime(shift.ends_at)}
-                            {shift.title !== row.title && (
-                              <span className="block font-heading text-foreground">
-                                {shift.title}
-                              </span>
-                            )}
-                          </span>
-                          {shift.cancelled && (
-                            <Tag variant="outline">{t("board.cancelled")}</Tag>
-                          )}
-                        </div>
-                      </div>
-                      {shift.places.map((place, placeIndex) => {
-                        const free = isFree(place)
-                        const replacement =
-                          free && place.placements.length > 0
-                            ? t("board.replacementFor", {
-                                name: new Intl.ListFormat(locale).format(
-                                  place.placements.map(p => p.name),
-                                ),
-                              })
-                            : null
-                        const isSelected =
-                          selected?.place.place_id === place.place_id
-                        const suggestion = suggestedFor.get(place.place_id)
-                        const fit = chosenMember
-                          ? placeFit(chosenMember, shift, place)
-                          : null
-                        return (
-                          <div
-                            key={place.place_id}
-                            style={
-                              slots
-                                ? {
-                                    gridRow:
-                                      slots.indexOf(
-                                        placeSlots(shift)[placeIndex],
-                                      ) + 2,
-                                  }
-                                : undefined
-                            }
-                            className="flex flex-col gap-1"
-                          >
-                            {place.placements.map(p => (
-                              <div
-                                key={p.placement_id}
-                                className={cn(
-                                  "flex min-w-0 flex-col gap-1 rounded-base border border-border px-2 py-1 text-sm",
-                                  pointedOut &&
-                                    placementHas(p, pointedOut) &&
-                                    pointedOutFrame,
-                                )}
-                              >
-                                {/* The kind and the remove button on one line, so the name and
-                                    the labels below get the whole width. */}
-                                <div className="flex flex-wrap items-center justify-between gap-1">
-                                  <span className="text-xs uppercase tracking-widest text-foreground-muted">
-                                    {t(`kinds.${place.place_kind}`)}
-                                  </span>
-                                  <span className="flex items-center">
-                                    {moving &&
-                                    moving.placement_id !== p.placement_id ? (
-                                      <button
-                                        type="button"
-                                        disabled={pending}
-                                        onClick={() =>
-                                          moveTo(place.place_id, p.name)
-                                        }
-                                        className="focus-brutal rounded-base px-1 text-xs underline underline-offset-2"
-                                      >
-                                        {t("move.swap")}
-                                      </button>
-                                    ) : (
-                                      <>
-                                        <button
-                                          type="button"
-                                          aria-label={t("move.start", {
-                                            name: p.name,
-                                          })}
-                                          aria-pressed={
-                                            moving?.placement_id ===
-                                            p.placement_id
-                                          }
-                                          disabled={pending}
-                                          onClick={() => {
-                                            toggleMove(p)
-                                          }}
-                                          className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
-                                        >
-                                          <ArrowLeftRight
-                                            aria-hidden="true"
-                                            className="size-4"
-                                          />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          aria-label={t("times.open", {
-                                            name: p.name,
-                                          })}
-                                          aria-pressed={
-                                            timing === p.placement_id
-                                          }
-                                          disabled={pending}
-                                          onClick={() =>
-                                            setTiming(
-                                              timing === p.placement_id
-                                                ? null
-                                                : p.placement_id,
-                                            )
-                                          }
-                                          className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
-                                        >
-                                          <Clock
-                                            aria-hidden="true"
-                                            className="size-4"
-                                          />
-                                        </button>
-                                      </>
-                                    )}
-                                    <button
-                                      type="button"
-                                      aria-label={t("actions.remove", {
-                                        name: p.name,
-                                      })}
-                                      disabled={pending}
-                                      onClick={() =>
-                                        (!phone ||
-                                          window.confirm(
-                                            t("actions.remove", {
-                                              name: p.name,
-                                            }) +
-                                              " · " +
-                                              shiftName(shift),
-                                          )) &&
-                                        run(
-                                          version =>
-                                            removePlacement({
-                                              placementId: p.placement_id,
-                                              version,
-                                            }),
-                                          undefined,
-                                          {
-                                            expected: {
-                                              remove: p.placement_id,
-                                            },
-                                          },
-                                        )
-                                      }
-                                      className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
-                                    >
-                                      <X
-                                        aria-hidden="true"
-                                        className="size-4"
-                                      />
-                                    </button>
-                                  </span>
-                                </div>
-                                <div className="flex min-w-0 flex-col items-start gap-1">
-                                  <span
-                                    className={cn({ "line-through": p.absent })}
-                                  >
-                                    {p.name}
-                                  </span>
-                                  {(p.arrives_at || p.leaves_at) && (
-                                    <span className="text-xs text-foreground-muted">
-                                      {osloTime(
-                                        p.arrives_at ?? shift.starts_at,
-                                      )}
-                                      –{osloTime(p.leaves_at ?? shift.ends_at)}
-                                    </span>
-                                  )}
-                                  {timing === p.placement_id && (
-                                    <PlacementTimes
-                                      disabled={pending}
-                                      ends={osloTime(shift.ends_at)}
-                                      from={osloTime(
-                                        p.arrives_at ?? shift.starts_at,
-                                      )}
-                                      starts={osloTime(shift.starts_at)}
-                                      to={osloTime(
-                                        p.leaves_at ?? shift.ends_at,
-                                      )}
-                                      onCancel={() => setTiming(null)}
-                                      onSave={(from, to) =>
-                                        run(version =>
-                                          setPlacementTimes({
-                                            placementId: p.placement_id,
-                                            arrivesAt:
-                                              from === osloTime(shift.starts_at)
-                                                ? null
-                                                : timeOnShift(shift, from),
-                                            leavesAt:
-                                              to === osloTime(shift.ends_at)
-                                                ? null
-                                                : timeOnShift(shift, to),
-                                            version,
-                                          }),
-                                        )
-                                      }
-                                    />
-                                  )}
-                                  {trainingRoles(shift, members).has(
-                                    p.placement_id,
-                                  ) && (
-                                    <Tag
-                                      className="max-w-full text-left text-xs whitespace-normal normal-case tracking-normal"
-                                      variant="outline"
-                                    >
-                                      {t(
-                                        `roles.${trainingRoles(shift, members).get(p.placement_id)}`,
-                                      )}
-                                    </Tag>
-                                  )}
-                                  {p.absent && (
-                                    <Tag
-                                      className="text-xs"
-                                      variant="destructive"
-                                    >
-                                      {t("board.absent")}
-                                    </Tag>
-                                  )}
-                                  {p.absent && p.absence_message && (
-                                    <span
-                                      className="block max-w-full truncate text-xs text-foreground-muted"
-                                      title={p.absence_message}
-                                    >
-                                      {p.absence_message}
-                                    </span>
-                                  )}
-                                  {mergeCourseWarnings(p.warnings).map(w => (
-                                    <Tag
-                                      key={`${w.code}-${JSON.stringify(w.data)}`}
-                                      className={cn(
-                                        "max-w-full text-left text-xs whitespace-normal normal-case tracking-normal",
-                                        w.severity !== "problem" && warningTag,
-                                      )}
-                                      variant={
-                                        w.severity === "problem"
-                                          ? "destructive"
-                                          : "neutral"
-                                      }
-                                    >
-                                      {warningText(w, shift)}
-                                    </Tag>
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                            {free && !shift.cancelled && (
-                              <button
-                                type="button"
-                                aria-pressed={
-                                  chosenMember ? undefined : isSelected
-                                }
-                                aria-label={[
-                                  placeLabel(shift, place),
-                                  replacement,
-                                ]
-                                  .filter(Boolean)
-                                  .join(". ")}
-                                disabled={pending}
-                                onClick={() =>
-                                  moving
-                                    ? moveTo(place.place_id)
-                                    : chosenMember
-                                      ? chooseVolunteer(
-                                          chosenMember.volunteer_id,
-                                          {
-                                            place,
-                                            shift,
-                                          },
-                                        )
-                                      : choosePlace(
-                                          isSelected ? null : { place, shift },
-                                        )
-                                }
-                                className={cn(
-                                  "focus-brutal flex flex-col items-start rounded-base border-2 border-dashed px-2 py-1 text-left text-sm",
-                                  pointedOut === "free" && pointedOutFrame,
-                                  fit
-                                    ? {
-                                        "border-success bg-success/10":
-                                          fit.tone === "good",
-                                        "border-secondary": fit.tone === "ok",
-                                        "border-border opacity-60":
-                                          fit.tone === "poor",
-                                      }
-                                    : isSelected
-                                      ? "border-primary text-primary"
-                                      : suggestion
-                                        ? "border-primary/50 bg-primary/5"
-                                        : "border-border text-foreground-muted",
-                                )}
-                              >
-                                <span className="text-xs uppercase tracking-widest">
-                                  {t(`kinds.${place.place_kind}`)}
-                                </span>
-                                {replacement && (
-                                  <span className="text-xs font-heading text-foreground">
-                                    {replacement}
-                                  </span>
-                                )}
-                                {fit && chosenMember ? (
-                                  <>
-                                    <span className="font-heading">
-                                      {t("board.insert", {
-                                        name: chosenMember.name,
-                                      })}
-                                    </span>
-                                    {fit.missingCourses.map(course => (
-                                      <span
-                                        key={course}
-                                        className="text-xs text-primary"
-                                      >
-                                        {t("board.missingCourse", {
-                                          name: course,
-                                        })}
-                                      </span>
-                                    ))}
-                                    {fit.notes.map(note => (
-                                      <span
-                                        key={note}
-                                        className="text-xs text-primary"
-                                      >
-                                        {t(`board.notes.${note}`)}
-                                      </span>
-                                    ))}
-                                  </>
-                                ) : moving ? (
-                                  t("move.here", { name: moving.name })
-                                ) : isSelected ? (
-                                  t("board.choose")
-                                ) : suggestion ? (
-                                  <>
-                                    <span>{suggestionText(suggestion)}</span>
-                                    <span className="text-xs text-foreground-muted">
-                                      {suggestionWhy(suggestion)}
-                                    </span>
-                                  </>
-                                ) : (
-                                  t("board.free")
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        )
-                      })}
-                      <div
-                        style={
-                          slots ? { gridRow: slots.length + 2 } : undefined
-                        }
-                        className="flex flex-col gap-2"
-                      >
-                        <SkjenkerCount
-                          disabled={pending}
-                          name={shiftName(shift)}
-                          now={now}
-                          shift={shift}
-                          onAdd={() =>
-                            changePlaces(shift, version =>
-                              addSkjenkerPlace({
-                                shiftId: shift.shift_id,
-                                version,
-                              }),
-                            )
-                          }
-                          onRemove={placeId =>
-                            changePlaces(shift, version =>
-                              removePlace({ placeId, version }),
-                            )
-                          }
-                        />
-                        {shift.warnings.map(w => (
-                          <Tag
-                            key={`${w.code}-${JSON.stringify(w.data)}`}
-                            className={cn(
-                              "max-w-full text-left text-xs whitespace-normal normal-case tracking-normal",
-                              w.severity !== "problem" && warningTag,
-                              pointedOut &&
-                                warningCounts(w, pointedOut) &&
-                                pointedOutFrame,
-                            )}
-                            variant={
-                              w.severity === "problem"
-                                ? "destructive"
-                                : "neutral"
-                            }
-                          >
-                            {warningText(w, shift)}
-                          </Tag>
-                        ))}
-                        <span className="text-xs text-foreground-muted">
-                          {t("board.answers", shift.wish_counts)}
-                        </span>
-                        {week.state === "published" &&
-                          !shift.cancelled &&
-                          shift.requested_by.length > 0 && (
-                            <button
-                              type="button"
-                              disabled={pending}
-                              aria-label={t("board.showRequests")}
-                              onClick={() => {
-                                choosePlace({
-                                  place:
-                                    shift.places.find(isFree) ??
-                                    shift.places[0],
-                                  shift,
-                                })
-                              }}
-                              className="focus-brutal w-fit rounded-base"
-                            >
-                              <Tag
-                                className="w-fit text-xs normal-case tracking-normal underline underline-offset-2"
-                                variant="outline"
-                              >
-                                {t("board.requests", {
-                                  count: shift.requested_by.length,
-                                })}
-                              </Tag>
-                            </button>
-                          )}
-                        {chosenMember && (
-                          <span className="text-xs font-heading">
-                            {t("board.answerOf", {
-                              name: chosenMember.name,
-                              answer: t(
-                                chosenMember.week_off
-                                  ? "pool.weekOff"
-                                  : `wish.${chosenMember.wishes[String(shift.shift_id)] ?? "none"}`,
-                              ).toLocaleLowerCase(locale),
-                            })}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </RowCells>
-              ))}
-            </div>
-          </div>
+      <ScheduleGrid
+        week={week}
+        selected={!!selected}
+        activeDay={day}
+        view={
+          compact
+            ? {
+                mode: "day",
+                date: current,
+                onPick: chooseDate,
+                seek:
+                  !picked &&
+                  !explicitWeek &&
+                  !next &&
+                  !moving &&
+                  !more &&
+                  !pending,
+              }
+            : { mode: "week", dayLabel, setDay }
+        }
+        renderShift={renderShift}
+        renderPool={hidden => (
+          <VolunteerPool
+            controls={controls}
+            week={week}
+            selected={selected}
+            chosen={chosen}
+            hidden={hidden}
+            pending={pending}
+            today={today}
+            dayLabel={dayLabel}
+            target={
+              selected ? approvalTarget(selected.shift, selected.place) : null
+            }
+            onChoose={selected ? chooseVolunteer : chooseMember}
+            onHelper={(placeId, id, name) => placeOn(placeId, id, false, name)}
+            approveElsewhere={approveElsewhere}
+            onQualify={id => {
+              setFailure(null)
+              setQualifying(id)
+            }}
+          />
         )}
-
-        <VolunteerPool
-          controls={controls}
-          week={week}
-          selected={selected}
-          chosen={chosen}
-          hidden={compact && !selected}
-          pending={pending}
-          today={today}
-          dayLabel={dayLabel}
-          target={
-            selected ? approvalTarget(selected.shift, selected.place) : null
-          }
-          onChoose={selected ? chooseVolunteer : chooseMember}
-          onHelper={(placeId, id, name) => placeOn(placeId, id, false, name)}
-          approveElsewhere={approveElsewhere}
-          onQualify={id => {
-            setFailure(null)
-            setQualifying(id)
-          }}
-        />
-      </div>
+      />
     </div>
   )
 }
@@ -1324,57 +1203,6 @@ function ShiftStrip({ shift }: { shift: BoardShift }) {
             ),
           })}
     </div>
-  )
-}
-
-/** A row's cards span its lines: the time, one line per place, then warnings. */
-function lineSpan(slots: string[] | null) {
-  return slots ? { gridRow: `span ${slots.length + 2}` } : undefined
-}
-
-function RowCells({
-  title,
-  days,
-  cells,
-  slots,
-  activeDay,
-  children,
-}: {
-  title: string
-  days: string[]
-  cells: BoardShift[][]
-  // With lines, the same place sits on the same line every day (CSS subgrid).
-  slots: string[] | null
-  activeDay: string | null
-  children: (shift: BoardShift, slots: string[] | null) => ReactNode
-}) {
-  return (
-    <>
-      {/* The row's name as a heading across the days, so the days get the width. */}
-      <div className="col-span-full pt-3 font-heading text-lg">{title}</div>
-      {days.map((day, i) => (
-        <div
-          key={`${title}-${day}`}
-          style={lineSpan(slots)}
-          className={cn(
-            "rounded-base",
-            slots ? "grid grid-rows-subgrid" : "flex flex-col gap-2",
-            {
-              "bg-secondary/30 outline-4 outline-secondary/30":
-                day === activeDay,
-            },
-          )}
-        >
-          {cells[i].map(shift =>
-            slots ? (
-              <Fragment key={shift.shift_id}>{children(shift, slots)}</Fragment>
-            ) : (
-              <div key={shift.shift_id}>{children(shift, null)}</div>
-            ),
-          )}
-        </div>
-      ))}
-    </>
   )
 }
 
