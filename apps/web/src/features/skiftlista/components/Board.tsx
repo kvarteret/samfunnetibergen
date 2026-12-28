@@ -48,6 +48,7 @@ import {
   dayAnswer,
   daysElsewhere,
   filterPool,
+  findPlace,
   hasEnded,
   isFree,
   isoWeekNumber,
@@ -588,10 +589,9 @@ export function Board({
   ) {
     const member = members.get(volunteerId)
     const name = member?.name ?? helperName
-    const shift = week.shifts.find(s =>
-      s.places.some(p => p.place_id === placeId),
-    )
-    if (!shift) return
+    const found = findPlace(week, placeId)
+    if (!found) return
+    const { shift, place } = found
     const { fromAsk, askRevision, stale, observed } = placementAsk(
       initialChoice,
       shift,
@@ -637,8 +637,6 @@ export function Board({
             answer.code !== "absence_approval_required"
           )
             return answer
-          const place = shift.places.find(p => p.place_id === placeId)
-          if (!place) return answer
           const target = approvalTarget(shift, place)
           if (!confirmTarget(name, target)) return answer
           const approved = await approveSimultaneousWork(
@@ -670,15 +668,13 @@ export function Board({
   function moveTo(placeId: number, swapWith?: string, override = false) {
     if (!moving) return
     if (phone && !override) {
-      const target = week.shifts.find(s =>
-        s.places.some(p => p.place_id === placeId),
-      )
-      const place = target?.places.find(p => p.place_id === placeId)
+      const found = findPlace(week, placeId)
       if (
-        !target ||
-        !place ||
+        !found ||
         !window.confirm(
-          [placeLabel(target, place), swapWith].filter(Boolean).join(" · "),
+          [placeLabel(found.shift, found.place), swapWith]
+            .filter(Boolean)
+            .join(" · "),
         )
       )
         return
