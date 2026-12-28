@@ -3,8 +3,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { useRouter } from "@/i18n/navigation"
 import { findNextDay } from "../actions/nextDay"
-import { addDays } from "../domain/board"
-import { dayMark, weekDays } from "../domain/phone"
+import { dayMark, searchWindow, weekDays } from "../domain/phone"
 import type { BoardWeek } from "../domain/types"
 
 export function usePhone() {
@@ -90,7 +89,7 @@ export function PhoneDays({
       {seek && (
         <p role="status">
           {status === "empty"
-            ? t("empty", { date: addDays(week.week_start, 34 + batch * 28) })
+            ? t("empty", { date: searchWindow(week.week_start, batch).through })
             : t(status)}
         </p>
       )}
