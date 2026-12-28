@@ -63,8 +63,6 @@ import {
   placeSlots,
   rankByDay,
   rankPool,
-  refreshSelection,
-  type SelectedPlace,
   shiftHas,
   shiftStatus,
   summarize,
@@ -76,6 +74,11 @@ import {
   warningCounts,
 } from "../domain/board"
 import { dayGrid, nextScheduledDay } from "../domain/phone"
+import {
+  type Choice,
+  confirmationTarget,
+  placementAsk,
+} from "../domain/selection"
 import {
   type ActionResult,
   type ApprovalTarget,
@@ -96,6 +99,7 @@ import { PhoneDays, usePhone } from "./PhoneDays"
 import { PlacementTimes } from "./PlacementTimes"
 import { ReportProblem } from "./ReportProblem"
 import { SkjenkerCount } from "./SkjenkerCount"
+import { useSelection } from "./useSelection"
 import {
   type ExpectedChange,
   OperationsContext,
@@ -111,6 +115,10 @@ type Failure = {
 type Reason = { code: string; data: Record<string, unknown> }
 
 type Confirm = {
+  choice: Choice | null
+  target: string | null
+  placeId: number
+  volunteerId?: number
   name: string
   // The other one in a swap: the reasons can be about either.
   swapWith?: string
@@ -197,43 +205,36 @@ export function Board({
   const result =
     proposal?.request === suggestionRequest ? proposal.data : undefined
   const hints = result ?? []
-  // Refresh the visible Place without replacing evidence from the first click.
-  const [selection, select] = useState<
-    | (SelectedPlace & {
-        asks: Map<number, string | undefined>
-      })
-    | null
-  >(null)
-  function setSelected(target: SelectedPlace | null) {
-    select(
-      target && {
-        ...target,
-        asks: new Map(
-          target.shift.requested_by.map(id => [
-            id,
-            target.shift.ask_revisions?.[id],
-          ]),
-        ),
-      },
-    )
-  }
-  const selected = selection && refreshSelection(week.shifts, selection)
-  if (selection && selected !== selection)
-    select(selected && { ...selected, asks: selection.asks })
-  const [choice, setChosen] = useState<{
-    volunteerId: number
-    asks: Map<number, string | undefined>
-  } | null>(null)
-  const chosen = choice?.volunteerId ?? null
+  const members = useMemo(
+    () => new Map(pool.map(m => [m.volunteer_id, m])),
+    [pool],
+  )
+  const {
+    choice,
+    selected,
+    chosenMember,
+    moving,
+    cancel,
+    choosePlace,
+    chooseMember,
+    toggleMove,
+    remember,
+    trackPlacement,
+    forget,
+  } = useSelection(week, members)
+  const chosen = chosenMember?.volunteer_id
   const [failure, setFailure] = useState<Failure | null>(null)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
+  if (
+    confirm &&
+    (confirm.choice !== choice ||
+      !confirm.target ||
+      confirm.target !==
+        confirmationTarget(week, members, confirm.placeId, confirm.volunteerId))
+  )
+    setConfirm(null)
   // The person whose qualifications are being changed.
   const [qualifying, setQualifying] = useState<number | null>(null)
-  // Someone being moved to another place.
-  const [moving, setMoving] = useState<{
-    placementId: number
-    name: string
-  } | null>(null)
   // The placement whose arrive and leave times are being set.
   const [timing, setTiming] = useState<number | null>(null)
   const [filters, setFilters] = useState<PoolFilter[]>([])
@@ -331,9 +332,7 @@ export function Board({
   function reviewWeek() {
     if (compact) {
       setPlanning(true)
-      setSelected(null)
-      setChosen(null)
-      setMoving(null)
+      cancel()
       setTiming(null)
     }
     showSuggestions(true)
@@ -344,9 +343,7 @@ export function Board({
     setPreviousDay(requestedDay)
     if (requestedDay !== picked) {
       pick(requestedDay)
-      setSelected(null)
-      setMoving(null)
-      setChosen(null)
+      cancel()
     }
   }
   const next = useMemo(
@@ -365,7 +362,7 @@ export function Board({
 
   function chooseDate(date: string) {
     pick(date)
-    setSelected(null)
+    if (selected) cancel()
     setTiming(null)
     setFailure(null)
     const url = new URL(window.location.href)
@@ -378,11 +375,6 @@ export function Board({
     () => new Map(pool.map(m => [m.volunteer_id, m.name])),
     [pool],
   )
-  const members = useMemo(
-    () => new Map(pool.map(m => [m.volunteer_id, m])),
-    [pool],
-  )
-  const chosenMember = chosen === null ? undefined : members.get(chosen)
   const qualifyingMember =
     qualifying === null ? undefined : members.get(qualifying)
   const suggestedFor = useMemo(
@@ -502,9 +494,7 @@ export function Board({
       }
       if (answer.ok) {
         if (!keepSelected) {
-          setSelected(null)
-          setChosen(null)
-          setMoving(null)
+          cancel()
           setTiming(null)
         }
       } else if (answer.code === "confirmation_required" && confirmAs) {
@@ -514,7 +504,6 @@ export function Board({
         })
         return
       } else {
-        if (answer.code === "wish_changed") setChosen(null)
         setFailure({ code: answer.code, data: answer.data })
       }
       if (!finish) router.refresh()
@@ -596,34 +585,20 @@ export function Board({
     volunteerId: number,
     override = false,
     helperName = "",
+    initialChoice = choice,
   ) {
     const member = members.get(volunteerId)
     const name = member?.name ?? helperName
     const found = findPlace(week, placeId)
     if (!found) return
     const { shift, place } = found
-    const personFirst = choice?.volunteerId === volunteerId
-    const observed = personFirst ? choice.asks : selection?.asks
-    const key = personFirst ? shift.shift_id : volunteerId
-    const fromAsk =
-      observed?.has(key) || shift.requested_by.includes(volunteerId)
-    const current = shift.requested_by.includes(volunteerId)
-      ? shift.ask_revisions?.[volunteerId]
-      : undefined
-    const askRevision = observed?.has(key) ? observed.get(key) : current
-
-    function forgetAsk() {
-      // The next click is a new decision. Keep other Volunteers' evidence.
-      select(previous => {
-        if (!previous || previous.place.place_id !== placeId) return previous
-        const asks = new Map(previous.asks)
-        asks.delete(volunteerId)
-        return { ...previous, asks }
-      })
-    }
-    if (fromAsk && (!askRevision || askRevision !== current)) {
-      forgetAsk()
-      setChosen(null)
+    const { fromAsk, askRevision, stale, observed } = placementAsk(
+      initialChoice,
+      shift,
+      volunteerId,
+    )
+    if (stale) {
+      forget(choice, volunteerId)
       setFailure({ code: "wish_changed", data: {} })
       return
     }
@@ -637,11 +612,7 @@ export function Board({
       return
     // An Ask can arrive between clicks. Keep it if the save fails and the
     // Planner retries from the same selection.
-    if (!override && askRevision && observed && !observed.has(key)) {
-      const asks = new Map(observed).set(key, askRevision)
-      if (personFirst) setChosen({ ...choice, asks })
-      else if (selection) select({ ...selection, asks })
-    }
+    if (!override && choice !== observed) remember(observed)
     const save = async () => {
       const result = await placeVolunteer({
         placeId,
@@ -650,33 +621,45 @@ export function Board({
         ...(fromAsk && { fromAsk: true, askRevision }),
         version: week.version,
       })
-      if (!result.ok && result.code === "wish_changed") forgetAsk()
+      if (!result.ok && result.code === "wish_changed")
+        forget(observed, volunteerId)
       return result
     }
     run(
       async () => {
-        const answer = await save()
-        if (
-          !mounted.current ||
-          answer.ok ||
-          answer.code !== "absence_approval_required"
-        )
-          return answer
-        const target = approvalTarget(shift, place)
-        if (!confirmTarget(name, target)) return answer
-        const approved = await approveSimultaneousWork(
-          week.group_id,
-          target,
-          volunteerId,
-        )
-        if (!approved.ok) return approved
-        if (!mounted.current)
-          return { skipped: "placementSkipped", version: approved.version }
-        return save()
+        const attempt = trackPlacement(observed, placeId, volunteerId)
+        try {
+          const answer = await save()
+          if (
+            !mounted.current ||
+            !attempt.current() ||
+            answer.ok ||
+            answer.code !== "absence_approval_required"
+          )
+            return answer
+          const target = approvalTarget(shift, place)
+          if (!confirmTarget(name, target)) return answer
+          const approved = await approveSimultaneousWork(
+            week.group_id,
+            target,
+            volunteerId,
+          )
+          if (!approved.ok) return approved
+          if (!mounted.current || !attempt.current())
+            return { skipped: "placementSkipped", version: approved.version }
+          return save()
+        } finally {
+          attempt.finish()
+        }
       },
       {
         name,
-        confirm: () => placeOn(placeId, volunteerId, true),
+        choice: observed,
+        placeId,
+        volunteerId,
+        target: confirmationTarget(week, members, placeId, volunteerId),
+        confirm: () =>
+          placeOn(placeId, volunteerId, true, helperName, observed),
       },
       { expected: { placeId, volunteerId } },
     )
@@ -700,7 +683,7 @@ export function Board({
     run(
       () =>
         movePlacement({
-          placementId: current.placementId,
+          placementId: current.placement_id,
           placeId,
           exchange: swapWith !== undefined,
           override,
@@ -709,10 +692,10 @@ export function Board({
       {
         name: current.name,
         swapWith,
-        confirm: () => {
-          setMoving(current)
-          moveTo(placeId, swapWith, true)
-        },
+        choice,
+        placeId,
+        target: confirmationTarget(week, members, placeId),
+        confirm: () => moveTo(placeId, swapWith, true),
       },
     )
   }
@@ -924,24 +907,7 @@ export function Board({
           aria-pressed={selected ? undefined : chosen === member.volunteer_id}
           onClick={() => {
             if (selected) return chooseVolunteer(member.volunteer_id)
-            setMoving(null)
-            setChosen(
-              chosen === member.volunteer_id
-                ? null
-                : {
-                    volunteerId: member.volunteer_id,
-                    asks: new Map(
-                      week.shifts
-                        .filter(s =>
-                          s.requested_by.includes(member.volunteer_id),
-                        )
-                        .map(s => [
-                          s.shift_id,
-                          s.ask_revisions?.[member.volunteer_id],
-                        ]),
-                    ),
-                  },
-            )
+            chooseMember(member.volunteer_id)
           }}
           className={cn(
             selectionControlVariants({
@@ -1163,10 +1129,8 @@ export function Board({
               onClick={() => {
                 setPlanning(!planning)
                 setMore(false)
-                setSelected(null)
-                setChosen(null)
+                cancel()
                 setDay(null)
-                setMoving(null)
                 setTiming(null)
               }}
             >
@@ -1174,7 +1138,7 @@ export function Board({
             </Button>
           )}
           {compact && selected && (
-            <Button variant="neutral" onClick={() => setSelected(null)}>
+            <Button variant="neutral" onClick={cancel}>
               {t("phone.back")}
             </Button>
           )}
@@ -1380,7 +1344,7 @@ export function Board({
         <Alert>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
             <p>{t("pool.chosenPerson", { name: chosenMember.name })}</p>
-            <Button onClick={() => setChosen(null)} size="sm" variant="neutral">
+            <Button onClick={cancel} size="sm" variant="neutral">
               {t("actions.clearChoice")}
             </Button>
           </AlertDescription>
@@ -1390,7 +1354,7 @@ export function Board({
         <Alert>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
             <p>{t("move.banner", { name: moving.name })}</p>
-            <Button onClick={() => setMoving(null)} size="sm" variant="neutral">
+            <Button onClick={cancel} size="sm" variant="neutral">
               {t("move.cancel")}
             </Button>
           </AlertDescription>
@@ -1666,7 +1630,7 @@ export function Board({
                                   </span>
                                   <span className="flex items-center">
                                     {moving &&
-                                    moving.placementId !== p.placement_id ? (
+                                    moving.placement_id !== p.placement_id ? (
                                       <button
                                         type="button"
                                         disabled={pending}
@@ -1685,21 +1649,12 @@ export function Board({
                                             name: p.name,
                                           })}
                                           aria-pressed={
-                                            moving?.placementId ===
+                                            moving?.placement_id ===
                                             p.placement_id
                                           }
                                           disabled={pending}
                                           onClick={() => {
-                                            setChosen(null)
-                                            setMoving(
-                                              moving?.placementId ===
-                                                p.placement_id
-                                                ? null
-                                                : {
-                                                    placementId: p.placement_id,
-                                                    name: p.name,
-                                                  },
-                                            )
+                                            toggleMove(p)
                                           }}
                                           className="focus-brutal rounded-base -my-1 p-1 text-foreground-muted hover:text-foreground"
                                         >
@@ -1886,7 +1841,7 @@ export function Board({
                                             shift,
                                           },
                                         )
-                                      : setSelected(
+                                      : choosePlace(
                                           isSelected ? null : { place, shift },
                                         )
                                 }
@@ -2016,8 +1971,7 @@ export function Board({
                               disabled={pending}
                               aria-label={t("board.showRequests")}
                               onClick={() => {
-                                setChosen(null)
-                                setSelected({
+                                choosePlace({
                                   place:
                                     shift.places.find(isFree) ??
                                     shift.places[0],

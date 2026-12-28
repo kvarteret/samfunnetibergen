@@ -228,6 +228,8 @@ export function WeekOperations({
             if (!attempt.outcome && !retry) return null
             return (
               <p key={id} role="status">
+                {attempt.outcome === "placementSkipped" &&
+                  `${t("placementSkipped")} `}
                 {blocked ? t("checking") : resultText(week, attempt)}{" "}
                 {retry && (
                   <button

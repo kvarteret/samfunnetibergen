@@ -30,6 +30,14 @@ import {
   uncoveredTimes,
   weekStart,
 } from "./board"
+import {
+  forgetAsk,
+  placementAsk,
+  resolveChoice,
+  selectPlace,
+  selectVolunteer,
+  startMove,
+} from "./selection"
 import type { BoardShift, BoardWeek, PoolMember } from "./types"
 
 function shift(
@@ -900,7 +908,11 @@ describe("refreshSelection", () => {
     ["Ada"],
     ["Sara (syk)"],
   ])
-  const selected = { shift: original, place: original.places[1] }
+  const selected = {
+    shiftId: original.shift_id,
+    placeId: original.places[1].place_id,
+    free: true,
+  }
 
   it("drops a Free Place filled by another Planner", () => {
     const full = shift(4, "Pub", original.starts_at, [
@@ -927,7 +939,62 @@ describe("refreshSelection", () => {
 
   it("keeps the request list available on a full Shift", () => {
     const full = shift(4, "Pub", original.starts_at, [["Ada"]])
-    const request = { shift: full, place: full.places[0] }
-    expect(refreshSelection([{ ...full }], request)?.place).toBe(request.place)
+    const request = {
+      shiftId: full.shift_id,
+      placeId: full.places[0].place_id,
+      free: false,
+    }
+    expect(refreshSelection([{ ...full }], request)?.place).toBe(full.places[0])
+  })
+})
+
+describe("Board choice", () => {
+  const original = {
+    ...WEEK.shifts[0],
+    requested_by: [9, 10],
+    ask_revisions: { 9: "first", 10: "other" },
+  }
+  const place = selectPlace({ shift: original, place: original.places[1] })
+  const volunteer = selectVolunteer([original], 9)
+  const members = new Map([[9, member("Robin", { volunteer_id: 9 })]])
+  it.each([place, volunteer])(
+    "retains the original Ask for $kind first",
+    choice => {
+      const fresh = { ...original, ask_revisions: { 9: "new", 10: "other" } }
+      const { current } = resolveChoice(choice, [fresh], members)
+      expect(placementAsk(current, fresh, 9)).toMatchObject({
+        stale: true,
+        askRevision: "first",
+      })
+      expect(
+        placementAsk(current, { ...fresh, requested_by: [] }, 9).stale,
+      ).toBe(true)
+    },
+  )
+  it("forgets only the refused Ask", () => {
+    const next = forgetAsk(place, 9)
+    const fresh = { ...original, requested_by: [] }
+    expect(placementAsk(next, fresh, 9).fromAsk).toBe(false)
+    expect(placementAsk(next, fresh, 10).stale).toBe(true)
+  })
+  it("retains an Ask arriving between clicks for the retry", () => {
+    const manual = selectVolunteer([], 9)
+    const { observed } = placementAsk(manual, original, 9)
+    expect(
+      placementAsk(observed, { ...original, requested_by: [] }, 9).stale,
+    ).toBe(true)
+  })
+  it("requires the same Placement at its source on an active Shift", () => {
+    const move = startMove(original.places[0].placements[0])
+    expect(resolveChoice(move, [original], members).moving?.name).toBe(
+      "Ronja F.",
+    )
+    expect(
+      resolveChoice(move, [{ ...original, cancelled: true }], members).current,
+    ).toBeNull()
+    const moved = structuredClone(original)
+    moved.places[1].placements = moved.places[0].placements
+    moved.places[0].placements = []
+    expect(resolveChoice(move, [moved], members).current).toBeNull()
   })
 })
