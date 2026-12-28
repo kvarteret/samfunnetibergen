@@ -315,6 +315,28 @@ const proposal: Suggestion[] = [
     role: null,
   },
 ]
+it("keeps a Pool hint separate from Week review", async () => {
+  await show(Promise.resolve(proposal))
+  await click("Choose Bartender")
+  expect(document.body.textContent).toContain("Suggested here")
+  expect(document.body.textContent).not.toContain("Accept 1 suggestion")
+  await click("Publish week")
+  const question = document.querySelector("dialog[open]")
+  expect(question?.textContent).toContain("Show suggestions first")
+  expect(question?.textContent).not.toContain(
+    "Accept the suggestions and publish",
+  )
+  await click("Show suggestions first")
+  expect(button("Choose Bartender").getAttribute("aria-label")).toContain(
+    "Suggestion: Robin",
+  )
+  await click("Choose Bartender")
+  expect(document.body.textContent).toContain("Suggestion: Robin")
+  expect(button("Accept 1 suggestion").disabled).toBe(false)
+  expect(acceptSuggestions).not.toHaveBeenCalled()
+  expect(setWeekState).not.toHaveBeenCalled()
+})
+
 it("shows a suggestion without saving and accepts it without publishing", async () => {
   vi.mocked(acceptSuggestions).mockResolvedValue({
     ok: true,

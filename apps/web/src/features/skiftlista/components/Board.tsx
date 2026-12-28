@@ -7,18 +7,16 @@ import {
   type ReactNode,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  useTransition,
 } from "react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Tag } from "@/components/ui/tag"
 import { Textarea } from "@/components/ui/textarea"
-import { usePathname, useRouter } from "@/i18n/navigation"
+import { usePathname } from "@/i18n/navigation"
 import { cn } from "@/lib/utils"
 import {
   addSkjenkerPlace,
@@ -74,6 +72,7 @@ import { ReportProblem } from "./ReportProblem"
 import { SkjenkerCount } from "./SkjenkerCount"
 import { type Reason, useChanges } from "./useChanges"
 import { useSelection } from "./useSelection"
+import { useSuggestions } from "./useSuggestions"
 import { usePool, VolunteerPool } from "./VolunteerPool"
 
 const card = "rounded-base border-2 border-border bg-card shadow-shadow"
@@ -110,41 +109,7 @@ export function Board({
 }) {
   const t = useTranslations("Skiftlista")
   const locale = useLocale()
-  const router = useRouter()
   const pathname = usePathname()
-  const [shown, showSuggestions] = useState(initiallyShown)
-  const [retrying, startRetry] = useTransition()
-  const retryStarted = useRef(false)
-  useEffect(() => {
-    if (!retrying) retryStarted.current = false
-  }, [retrying])
-
-  function retrySuggestions() {
-    if (retryStarted.current) return
-    retryStarted.current = true
-    startRetry(() => router.refresh())
-  }
-
-  const [proposal, setProposal] = useState<{
-    request: typeof suggestionRequest
-    data: Suggestion[] | null
-  } | null>(null)
-
-  // A refresh replaces the request even if only Wishes changed. Never show
-  // the previous result during the render before the new effect runs.
-  useEffect(() => {
-    let active = true
-    function finish(data: Suggestion[] | null) {
-      if (active) setProposal({ request: suggestionRequest, data })
-    }
-    suggestionRequest.then(finish, () => finish(null))
-    return () => {
-      active = false
-    }
-  }, [suggestionRequest])
-  const result =
-    proposal?.request === suggestionRequest ? proposal.data : undefined
-  const hints = result ?? []
   const members = useMemo(
     () => new Map(pool.map(m => [m.volunteer_id, m])),
     [pool],
@@ -183,13 +148,24 @@ export function Board({
     saveSuggestions,
     publishWeek,
   } = useChanges(week, groupName, members, selection, phone, placeLabel)
+  const [planning, setPlanning] = useState(false)
+  const [more, setMore] = useState(false)
+  const compact = phone && !planning
+  const summary = useMemo(() => summarize(week, pool), [week, pool])
+  const proposal = useSuggestions({
+    week,
+    suggestionRequest,
+    initiallyShown,
+    compact,
+    free: summary.free,
+    pending,
+    saveSuggestions,
+  })
+  const { hints, reviewing, suggestions } = proposal
   const controls = usePool(week, pool, members, selected, hints)
   const { day, setDay, trial, toggleTrial } = controls
   const [focus, setFocus] = useState<BoardFocus | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
-  // Publishing a draft week with free places asks about the suggestions first.
-  const [publishAsk, setPublishAsk] = useState<string | null>(null)
-
   // The board opens on this bar next time, unless the leader has their own.
   useEffect(() => {
     if (!rememberBar) return
@@ -228,38 +204,6 @@ export function Board({
     URL.revokeObjectURL(url)
   }
 
-  const [planning, setPlanning] = useState(false)
-  const [more, setMore] = useState(false)
-  const compact = phone && !planning
-  // Both bulk actions require the complete Week proposal, even when the
-  // page was opened with forslag=1 or the Planner returns to the day view.
-  const reviewing = shown && !compact
-  // Wishes can change without advancing the staffing version. Keep the
-  // ordered review through loading, but never transfer it to changed input.
-  const reviewKey =
-    result &&
-    JSON.stringify([
-      week.group_id,
-      week.week_start,
-      week.version,
-      result.map(s => [
-        s.shift_id,
-        s.place_id,
-        s.volunteer_id,
-        s.answer,
-        s.role,
-        s.shifts_so_far,
-        s.ask_revision,
-      ]),
-    ])
-  const [reviewed, setReviewed] = useState<string | null>(null)
-  if (!reviewing && reviewed !== null) setReviewed(null)
-  if (reviewing && reviewKey && reviewKey !== reviewed) {
-    if (reviewed !== null) showSuggestions(false)
-    else setReviewed(reviewKey)
-  }
-  const suggestions =
-    reviewing && reviewed === reviewKey ? (result ?? null) : null
   function openWeek() {
     if (compact) {
       setPlanning(true)
@@ -269,7 +213,7 @@ export function Board({
   }
   function reviewWeek() {
     openWeek()
-    showSuggestions(true)
+    proposal.show()
   }
   const [picked, pick] = useState(requestedDay)
   const [previousDay, setPreviousDay] = useState(requestedDay)
@@ -304,7 +248,6 @@ export function Board({
     url.searchParams.set("dag", date)
     window.history.replaceState(null, "", url)
   }
-  const summary = useMemo(() => summarize(week, pool), [week, pool])
   const names = useMemo(
     () => new Map(pool.map(m => [m.volunteer_id, m.name])),
     [pool],
@@ -416,26 +359,6 @@ export function Board({
     if (target) placeOn(target.place.place_id, volunteerId)
   }
 
-  // A pending request or leaving Week review dismisses the old question.
-  const question = reviewKey && `${reviewing}:${summary.free}:${reviewKey}`
-  const suggestionButton = useRef<HTMLButtonElement>(null)
-  const staleQuestion = publishAsk !== null && publishAsk !== question
-  useLayoutEffect(() => {
-    if (!staleQuestion) return
-    setPublishAsk(null)
-    // Removing the modal can leave the keyboard on the document body.
-    if (document.activeElement === document.body)
-      suggestionButton.current?.focus()
-  }, [staleQuestion])
-
-  function accept(andPublish: boolean) {
-    if (pending || retrying || !suggestions?.length || reviewed !== reviewKey)
-      return
-    if (andPublish && publishAsk !== question) return
-    setPublishAsk(null)
-    saveSuggestions(suggestions, andPublish, () => showSuggestions(false))
-  }
-
   const reviewInstructions = useRef<HTMLParagraphElement>(null)
   const [reviewedVersion, setReviewedVersion] = useState<number | null>(null)
   if (
@@ -449,7 +372,7 @@ export function Board({
     reviewedVersion !== week.version
 
   function publish() {
-    setPublishAsk(null)
+    proposal.dismiss()
     publishWeek()
   }
 
@@ -625,8 +548,8 @@ export function Board({
           </Button>
           <Button
             disabled={pending}
-            ref={suggestionButton}
-            onClick={() => (reviewing ? showSuggestions(false) : reviewWeek())}
+            ref={proposal.button}
+            onClick={() => (reviewing ? proposal.hide() : reviewWeek())}
             size="sm"
             variant="neutral"
           >
@@ -635,7 +558,7 @@ export function Board({
           {suggestions !== null && suggestions.length > 0 && (
             <Button
               disabled={pending}
-              onClick={() => accept(false)}
+              onClick={proposal.accept}
               size="sm"
               variant="neutral"
             >
@@ -649,13 +572,13 @@ export function Board({
               (!publication &&
                 week.state === "draft" &&
                 summary.free > 0 &&
-                result === undefined)
+                proposal.awaitingResult)
             }
             onClick={event => {
               if (needsReview) {
                 if (event.detail === 0) reviewInstructions.current?.focus()
                 openWeek()
-                showSuggestions(false)
+                proposal.hide()
                 setReviewedVersion(week.version)
                 return
               }
@@ -690,7 +613,7 @@ export function Board({
                   { expected: { state: "draft" } },
                 )
               } else if (!publication && summary.free > 0 && hints.length > 0) {
-                setPublishAsk(question ?? null)
+                proposal.ask()
               } else {
                 publish()
               }
@@ -725,14 +648,14 @@ export function Board({
           onDone={() => setReportOpen(false)}
         />
       )}
-      {reviewing && (retrying || result === undefined) && (
+      {reviewing && proposal.status === "loading" && (
         <p role="status">{t("actions.loadingSuggestions")}</p>
       )}
-      {reviewing && !retrying && result === null && (
+      {reviewing && proposal.status === "failed" && (
         <Alert variant="destructive">
           <AlertDescription>
             {t("actions.failedSuggestions")}
-            <Button size="sm" disabled={pending} onClick={retrySuggestions}>
+            <Button size="sm" disabled={pending} onClick={proposal.retry}>
               {t("actions.retrySuggestions")}
             </Button>
           </AlertDescription>
@@ -783,17 +706,17 @@ export function Board({
           }}
         />
       )}
-      {publishAsk && !staleQuestion && hints.length > 0 && (
+      {proposal.questionOpen && (
         <PublishQuestion
           free={summary.free}
           count={hints.length}
           shown={suggestions !== null}
-          onCancel={() => setPublishAsk(null)}
+          onCancel={proposal.dismiss}
           onShow={() => {
-            setPublishAsk(null)
+            proposal.dismiss()
             reviewWeek()
           }}
-          onAccept={() => accept(true)}
+          onAccept={proposal.acceptAndPublish}
           onPublish={() => publish()}
         />
       )}
