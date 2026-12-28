@@ -35,6 +35,8 @@ export type SaveResult = (
 ) & { progress?: SaveProgress }
 
 type Attempt = {
+  // A manual edit has its own outcome but cannot retire an unpublished batch.
+  publication?: SaveProgress
   progress?: SaveProgress
   expected?: ExpectedChange
   group: number
@@ -112,8 +114,10 @@ export function WeekOperations({
     scope: "person" | "week" = "week",
   ) {
     if (!week) return null
-    if (blocksWrite(live.current.get(origin), week.version)) return null
+    const previous = live.current.get(origin)
+    if (blocksWrite(previous, week.version)) return null
     const attempt: Attempt = {
+      publication: week.state === "draft" ? previous?.publication : undefined,
       bar,
       expected,
       group: week.group_id,
@@ -127,6 +131,9 @@ export function WeekOperations({
       const settled = {
         ...attempt,
         progress: answer.progress,
+        publication: answer.progress?.publication
+          ? answer.progress
+          : attempt.publication,
         version: Math.max(attempt.version, answer.progress?.lastVersion ?? 0),
       }
       if ("skipped" in answer) {
@@ -146,12 +153,24 @@ export function WeekOperations({
           settled.version = Math.max(settled.version, version)
       }
       if (!answer.ok && answer.code === "confirmation_required") {
-        replace(
-          attempt,
-          canConfirm
-            ? null
-            : { ...settled, phase: "unknown", outcome: "confirmation" },
-        )
+        if (!canConfirm) {
+          replace(attempt, {
+            ...settled,
+            phase: "unknown",
+            outcome: "confirmation",
+          })
+        } else if (previous && attempt.publication) {
+          // A refusal wrote nothing. Restore recovery without reviving an older draft.
+          replace(attempt, {
+            ...previous,
+            version: Math.max(
+              attempt.version,
+              displayed.current.get(origin) ?? 0,
+            ),
+          })
+        } else {
+          replace(attempt, null)
+        }
         return
       }
       // Per-person edits have no Week version. For staffing, a missing
@@ -189,9 +208,10 @@ export function WeekOperations({
   useEffect(() => {
     if (!active || !week) return
     if (active.phase === "done" && week.version >= active.version) {
-      if (active.progress?.publication && week.state === "published") {
+      if (active.publication && week.state === "published") {
         replace(active, {
           ...active,
+          publication: undefined,
           progress: undefined,
           version: week.version,
           outcome: "published",
@@ -257,9 +277,7 @@ export function WeekOperations({
         blocked,
         begin,
         publication:
-          !blocked && active?.progress?.publication && week?.state === "draft"
-            ? active.progress
-            : undefined,
+          !blocked && week?.state === "draft" ? active?.publication : undefined,
         published:
           active?.outcome === "published" && week?.state === "published",
         saving: active?.phase === "saving",

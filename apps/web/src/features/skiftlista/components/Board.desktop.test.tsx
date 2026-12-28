@@ -1778,3 +1778,57 @@ it("checks publication without a version against the last accepted Placement", a
     version: 8,
   })
 })
+
+it.each(["desktop", "phone"])(
+  "keeps changed Week review after cancelling a move on %s",
+  async layout => {
+    const phone = layout === "phone"
+    vi.stubGlobal("confirm", () => true)
+    vi.mocked(acceptSuggestions).mockResolvedValueOnce({
+      ok: true,
+      placed: 1,
+      version: 8,
+    })
+    vi.mocked(setWeekState)
+      .mockResolvedValueOnce({ ...refused, data: { version: 9 } })
+      .mockResolvedValueOnce({ ok: true, version: 11 })
+    vi.mocked(movePlacement).mockResolvedValueOnce({
+      ok: false,
+      code: "confirmation_required",
+      data: { reasons: [] },
+    })
+    const { refresh } = await show(Promise.resolve(proposal), pool, week, phone)
+    if (phone) await click("More options")
+    await click("Suggest staffing")
+    await click("Publish week")
+    await click("Accept the suggestions and publish")
+    await refresh(Promise.resolve([]), { ...week, version: 9 })
+    await click("Move Ada")
+    await click("Move Ada to Bartender")
+    const cancel = [
+      ...document.querySelectorAll<HTMLButtonElement>("dialog[open] button"),
+    ].find(b => b.textContent === "Cancel")
+    expect(cancel).toBeDefined()
+    await act(async () => cancel?.click())
+    expect(document.querySelector("dialog[open]")).toBeNull()
+    expect(movePlacement).toHaveBeenCalledOnce()
+    await click("Review changed week")
+    if (phone) {
+      await click("Day view")
+      await click("More options")
+      await click("Review changed week")
+    }
+    await refresh(Promise.resolve([]), { ...week, version: 10 })
+    await click("Review changed week")
+    expect(setWeekState).toHaveBeenCalledOnce()
+    await click("Publish week only")
+    expect(setWeekState).toHaveBeenCalledTimes(2)
+    expect(setWeekState).toHaveBeenLastCalledWith({
+      groupId: 7,
+      week: monday,
+      version: 10,
+      publish: true,
+    })
+    expect(acceptSuggestions).toHaveBeenCalledOnce()
+  },
+)
