@@ -24,12 +24,12 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function submit(reply: Response) {
+async function submit(reply: Response, page?: string) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply))
   return POST(
     new Request("https://website.invalid/api/feedback", {
       method: "POST",
-      body: JSON.stringify({ message: "Test report", type: "bug" }),
+      body: JSON.stringify({ message: "Test report", type: "bug", page }),
     }),
   )
 }
@@ -54,4 +54,56 @@ it.each([
   expect(await response.json()).toEqual({ detail: "Failed to submit feedback" })
   expect(capture).not.toHaveBeenCalled()
   expect(failure).toHaveBeenCalledOnce()
+})
+
+it.each([
+  "skiftlista /skiftlista",
+  "skiftlista /nb/skiftlista",
+  "skiftlista /en/skiftlista",
+  "/skiftlista",
+  "/nb/skiftlista",
+  "/en/skiftlista",
+])(
+  "forwards %s to Personal without tracking delivery or refusal",
+  async path => {
+    const page = `${path}?bar=7&uke=2026-12-14`
+    for (const ok of [true, false]) {
+      const response = await submit(Response.json({ ok }), page)
+      expect(response.status).toBe(ok ? 200 : 502)
+      const [, request] = vi.mocked(fetch).mock.calls[0]
+      expect(JSON.parse(String(request?.body))).toMatchObject({
+        page,
+        message: "Test report",
+      })
+    }
+    expect(capture).not.toHaveBeenCalled()
+    expect(failure).not.toHaveBeenCalled()
+  },
+)
+
+it("keeps ordinary feedback analytics and requires a positive acknowledgement", async () => {
+  const page = "/events"
+  const accepted = await submit(Response.json({ ok: true }), page)
+  expect(accepted.status).toBe(200)
+  expect(capture).toHaveBeenCalledWith(
+    expect.objectContaining({
+      event: "feedback_submitted",
+      properties: expect.objectContaining({ page }),
+    }),
+  )
+  const refused = await submit(Response.json({ ok: "true" }), page)
+  expect(refused.status).toBe(502)
+  expect(capture).toHaveBeenCalledOnce()
+  expect(failure).toHaveBeenCalledOnce()
+})
+
+it("still acknowledges a delivered report if analytics throws", async () => {
+  capture.mockImplementationOnce(() => {
+    throw Error("Analytics unavailable")
+  })
+  const response = await submit(Response.json({ ok: true }), "/events")
+  expect(capture).toHaveBeenCalledOnce()
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ ok: true })
+  expect(failure).not.toHaveBeenCalled()
 })
